@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.Python
+venv/
+env/
+pytorch_gpu_env/
+
+# Data & large files
+*.h5
+*.hdf5
+*.npy
+*.pkl
+*.joblib
+data/
+datasets/
+
+# Logs & outputs
+*.log
+*.out
+slurm-*.out
+
+# IDE & system
+.DS_Store
+.idea/
+.vscode/
+
