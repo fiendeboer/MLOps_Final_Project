@@ -1,0 +1,67 @@
+from pathlib import Path
+from typing import Callable, Optional, Tuple
+
+import h5py
+import numpy as np
+import torch
+from torch.utils.data import Dataset
+
+
+class PCAMDataset(Dataset):
+    """
+    PatchCamelyon (PCAM) Dataset reader for H5 format.
+    """
+
+    def __init__(self, x_path: str, y_path: str, transform: Optional[Callable] = None):
+        self.x_path = Path(x_path)
+        self.y_path = Path(y_path)
+        self.transform = transform
+    self.normalize = normalize
+        self.clip_values = clip_values
+        self.clip_range = clip_range
+
+    if not self.x_path.exists():
+            raise FileNotFoundError(f"Image file not found: {self.x_path}")
+        if not self.y_path.exists():
+            raise FileNotFoundError(f"Label file not found: {self.y_path}")
+
+    with h5py.File(self.x_path, 'r') as f_x:
+        self._len = f_x['x'].shape[0]
+
+        if self.normalize:
+            self.mean, self.std = self._calculate_statistics()
+        else:
+            self.mean, self.std = 0.0, 1.0
+
+        # TODO: Initialize dataset
+        # 1. Check if files exist
+        # 2. Open h5 files in read mode
+
+    def __len__(self) -> int:
+        # TODO: Return length of dataset
+        # The dataloader will know hence how many batches to create
+        return self._len
+
+    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor]:
+        # TODO: Implement data retrieval
+        # 1. Read data at idx
+        # 2. Convert to uint8 (for PIL compatibility if using transforms)
+        # 3. Apply transforms if they exist
+        # 4. Return tensor image and label (as long)
+    with h5py.File(self.x_path, 'r') as f_x, h5py.File(self.y_path, 'r') as f_y:
+            image = f_x['x'][idx]
+            label = f_y['y'][idx]
+
+        image = torch.tensor(image, dtype=torch.float32)
+        label = torch.tensor(label, dtype=torch.long).squeeze()
+
+        if self.clip_values:
+            image = torch.clamp(image, self.clip_range[0], self.clip_range[1])
+
+        if self.normalize:
+            image = image / 255.0
+
+        if self.transform:
+            image = self.transform(image)
+
+        return image, label
