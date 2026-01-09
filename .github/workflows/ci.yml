@@ -18,31 +18,45 @@ jobs:
       with:
         python-version: '3.10'
     
-    - name: Install dependencies
+    - name: Install PyTorch and dependencies
       run: |
         python -m pip install --upgrade pip
         pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
-        pip install -e .
         pip install pytest pytest-cov pytest-mock pytest-xdist
         pip install numpy h5py scikit-learn matplotlib pandas pyyaml
     
-    - name: Run import tests
+    - name: Install package in development mode
       run: |
-        python -m pytest tests/test_imports.py -v
+        pip install -e .
     
-    - name: Run data loader tests
+    - name: Verify imports work
       run: |
-        python -m pytest tests/test_data_loader.py -v
+        python -c "
+        try:
+            from ml_core.data import PCAMDataset
+            print('✓ PCAMDataset imports successfully')
+        except Exception as e:
+            print(f'✗ Error importing PCAMDataset: {e}')
+        
+        try:
+            from ml_core.data.loader import get_dataloaders
+            print('✓ get_dataloaders imports successfully')
+        except Exception as e:
+            print(f'✗ Error importing get_dataloaders: {e}')
+        "
     
-    - name: Run PCAM pipeline tests
+    - name: Run all tests
       run: |
-        python -m pytest tests/test_pcam_pipeline.py -v 2>/dev/null || echo "No PCAM pipeline tests found"
+        python -m pytest tests/ -v --tb=short
     
-    - name: Upload test results (optional)
+    - name: Run specific test suites
       if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: test-results
-        path: |
-          test-results/
-          .pytest_cache/
+      run: |
+        echo "=== test_imports.py ==="
+        python -m pytest tests/test_imports.py -v --tb=short
+        
+        echo "=== test_data_loader.py ==="
+        python -m pytest tests/test_data_loader.py -v --tb=short
+        
+        echo "=== test_pcam_pipeline.py (if exists) ==="
+        python -m pytest tests/test_pcam_pipeline.py -v --tb=short 2>/dev/null || echo "test_pcam_pipeline.py not found"
