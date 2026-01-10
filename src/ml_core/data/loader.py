@@ -18,7 +18,7 @@ def get_dataloaders(config: Dict) -> Tuple[DataLoader, DataLoader]:
     base_path = Path(data_cfg["data_path"])
     
     # Define Transforms
-    train_transform = None  # Keep simple for testing
+    train_transform = None  # Keep simple for now
     
     val_transform = None
     
@@ -33,7 +33,7 @@ def get_dataloaders(config: Dict) -> Tuple[DataLoader, DataLoader]:
         if not path.exists():
             raise FileNotFoundError(f"Dataset file not found: {path}")
     
-    # Instantiate PCAMDataset
+    # Instantiate PCAMDataset for train and val
     train_dataset = PCAMDataset(
         x_path=train_x_path,
         y_path=train_y_path,
@@ -56,14 +56,17 @@ def get_dataloaders(config: Dict) -> Tuple[DataLoader, DataLoader]:
     
     # Calculate class weights for WeightedRandomSampler
     class_weights = train_dataset.get_class_weights()
+    print(f"Class weights: {class_weights}")
     
-    # Get training labels for sampler
+    # Get all training labels for sampler
     import h5py
     with h5py.File(train_y_path, 'r') as h5f:
         train_labels = h5f['y'][:].flatten()
     
-    # Create sample weights
-    sample_weights = class_weights[train_labels]
+    # FIX: Create sample_weights by mapping each label to its class weight
+    # Convert labels to torch tensor of type long
+    train_labels_tensor = torch.from_numpy(train_labels).long()
+    sample_weights = class_weights[train_labels_tensor]
     
     # Create WeightedRandomSampler
     sampler = WeightedRandomSampler(
@@ -76,7 +79,7 @@ def get_dataloaders(config: Dict) -> Tuple[DataLoader, DataLoader]:
     train_loader = DataLoader(
         train_dataset,
         batch_size=data_cfg["batch_size"],
-        sampler=sampler,
+        sampler=sampler,  # Use sampler instead of shuffle
         num_workers=data_cfg.get("num_workers", 0),
         pin_memory=data_cfg.get("pin_memory", False),
         drop_last=True
@@ -90,5 +93,10 @@ def get_dataloaders(config: Dict) -> Tuple[DataLoader, DataLoader]:
         pin_memory=data_cfg.get("pin_memory", False),
         drop_last=False
     )
+    
+    # Log dataset statistics
+    print(f"Training samples: {len(train_dataset)}")
+    print(f"Validation samples: {len(val_dataset)}")
+    print(f"Batch size: {data_cfg['batch_size']}")
     
     return train_loader, val_loader

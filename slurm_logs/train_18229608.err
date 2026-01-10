@@ -1,0 +1,13 @@
+/gpfs/home2/scur2408/MLOps_2026/src/ml_core/data/loader.py:66: UserWarning: indexing with dtype torch.uint8 is now deprecated, please use a dtype torch.bool instead. (Triggered internally at /pytorch/aten/src/ATen/native/IndexingUtils.h:37.)
+  sample_weights = class_weights[train_labels]
+Traceback (most recent call last):
+  File "/gpfs/home2/scur2408/MLOps_2026/train_pcam_simple.py", line 126, in <module>
+    main()
+    ~~~~^^
+  File "/gpfs/home2/scur2408/MLOps_2026/train_pcam_simple.py", line 57, in main
+    train_loader, val_loader = get_dataloaders(config)
+                               ~~~~~~~~~~~~~~~^^^^^^^^
+  File "/gpfs/home2/scur2408/MLOps_2026/src/ml_core/data/loader.py", line 66, in get_dataloaders
+    sample_weights = class_weights[train_labels]
+                     ~~~~~~~~~~~~~^^^^^^^^^^^^^^
+IndexError: The shape of the mask [157286] at index 0 does not match the shape of the indexed tensor [2] at index 0

@@ -1,0 +1,19 @@
+model:
+  name: "mlp_pcam"
+  input_dim: 27648  # 3 * 96 * 96
+  hidden_dims: [512, 256, 128]
+  output_dim: 1  # Binary classification
+  dropout: 0.3
+
+data:
+  data_dir: "data/pcam"
+  num_workers: 4
+  train_split: 0.8
+  random_seed: 42
+
+training:
+  epochs: 3  # For Q9 requirement
+  batch_size: 32
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  save_dir: "experiments/results"

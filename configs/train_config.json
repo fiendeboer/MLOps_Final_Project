@@ -1,0 +1,21 @@
+{
+    "data": {
+        "data_path": "data/pcam",
+        "batch_size": 32,
+        "num_workers": 4,
+        "normalize": true,
+        "clip_values": true,
+        "clip_range": [0.0, 255.0]
+    },
+    "model": {
+        "input_shape": [3, 96, 96],
+        "hidden_units": [512, 256, 128],
+        "num_classes": 2,
+        "dropout_rate": 0.3
+    },
+    "training": {
+        "epochs": 3,
+        "learning_rate": 0.001,
+        "weight_decay": 1e-4
+    }
+}
