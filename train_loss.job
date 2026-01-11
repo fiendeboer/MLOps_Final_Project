@@ -8,30 +8,60 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=8G
 
-# Load modules
-module load 2025
-module load Python/3.11.0-GCCcore-13.2.0
-module load Matplotlib/3.8.2-foss-2023b
-module load CUDA/12.3.0
-
 echo "=== Job started at $(date) ==="
 echo "Job ID: $SLURM_JOB_ID"
 echo "Node: $(hostname)"
+echo "User: $USER"
 
-# Activate virtual environment
-source /home/scur2408/pytorch_gpu_env/bin/activate
+# Load 2025 module stack
+echo "=== Loading modules ==="
+module load 2025
+
+# Load specific modules (using bare Python to avoid conflicts)
+module load Python/3.13.1-GCCcore-14.2.0
+module load CUDA/12.8.0
+
+echo "=== Module list ==="
+module list
+
+# First check if venv exists, if not create it
+VENV_PATH="/home/scur2408/pytorch_gpu_env"
+if [ ! -d "$VENV_PATH" ]; then
+    echo "Creating virtual environment at $VENV_PATH"
+    python -m venv "$VENV_PATH"
+    source "$VENV_PATH/bin/activate"
+    
+    # Upgrade pip
+    pip install --upgrade pip
+    
+    # Install PyTorch with CUDA 12.8 support
+    echo "Installing PyTorch..."
+    pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
+    
+    # Install other requirements
+    pip install numpy pandas matplotlib tqdm pyyaml
+else
+    echo "Using existing virtual environment at $VENV_PATH"
+    source "$VENV_PATH/bin/activate"
+fi
+
+echo "=== Python environment ==="
 echo "Python: $(python --version)"
+echo "Pip: $(pip --version)"
+python -c "import torch; print(f'PyTorch: {torch.__version__}'); print(f'CUDA available: {torch.cuda.is_available()}')"
 
 # Navigate to project
-cd /home/scur2408/MLOps_2026
+cd /gpfs/home2/scur2408/MLOps_2026
 
-# First, test with simple script to ensure CSV creation works
+echo "=== Current directory ==="
+pwd
+ls -la
+
 echo "=== Testing CSV creation ==="
 python scripts/train_simple.py
 
-# Check if CSV was created
 echo "=== Checking for CSV file ==="
-find experiments/results -name "metrics.csv" -type f | head -5 | while read file; do
+find experiments/results -name "metrics.csv" -type f 2>/dev/null | head -5 | while read file; do
     echo "Found: $file"
     echo "Contents:"
     cat "$file"
