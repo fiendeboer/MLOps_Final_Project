@@ -8,6 +8,8 @@ import numpy as np
 from torch.utils.data import Dataset, DataLoader
 import yaml
 import sys
+import random
+import os
 from pathlib import Path
 
 # Add src to path
@@ -15,10 +17,28 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.ml_core.solver.trainer import Trainer
 
+def set_seed(seed=42):
+    """Set all random seeds for reproducibility"""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)  # if using multi-GPU
+    
+    # Enable deterministic algorithms
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+    
+    # Set environment variables
+    os.environ['PYTHONHASHSEED'] = str(seed)
+    os.environ['CUBLAS_WORKSPACE_CONFIG'] = ':4096:8'  # For CUDA >= 10.2
+
 # Create a simple mock dataset for testing
 class MockDataset(Dataset):
-    def __init__(self, num_samples=100):
+    def __init__(self, num_samples=100, seed=42):
         self.num_samples = num_samples
+        # Use deterministic random generation
+        torch.manual_seed(seed)
         # Mock data: random images and binary labels
         self.images = torch.randn(num_samples, 3, 96, 96)
         self.labels = torch.randint(0, 2, (num_samples,)).float()
@@ -47,6 +67,9 @@ class SimpleMLP(nn.Module):
         return x
 
 def main():
+    # Set seed for reproducibility FIRST
+    set_seed(42)
+    
     # Simple config
     config = {
         "model": {
@@ -67,14 +90,32 @@ def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Using device: {device}")
     
-    # Create mock datasets
-    train_dataset = MockDataset(200)
-    val_dataset = MockDataset(50)
+    # Create mock datasets with fixed seed
+    train_dataset = MockDataset(200, seed=42)
+    val_dataset = MockDataset(50, seed=43)  # Different seed for validation
     
-    train_loader = DataLoader(train_dataset, batch_size=config["training"]["batch_size"], shuffle=True)
-    val_loader = DataLoader(val_dataset, batch_size=config["training"]["batch_size"], shuffle=False)
+    # Create generators with fixed seeds for DataLoader
+    train_generator = torch.Generator()
+    train_generator.manual_seed(42)
+    val_generator = torch.Generator()
+    val_generator.manual_seed(43)
     
-    # Initialize model and optimizer
+    train_loader = DataLoader(
+        train_dataset, 
+        batch_size=config["training"]["batch_size"], 
+        shuffle=True,
+        generator=train_generator,
+        num_workers=config["data"]["num_workers"]
+    )
+    val_loader = DataLoader(
+        val_dataset, 
+        batch_size=config["training"]["batch_size"], 
+        shuffle=False,
+        generator=val_generator,
+        num_workers=config["data"]["num_workers"]
+    )
+    
+    # Initialize model with deterministic weight initialization
     model = SimpleMLP()
     optimizer = torch.optim.Adam(model.parameters(), lr=config["training"]["learning_rate"])
     
