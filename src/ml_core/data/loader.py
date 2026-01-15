@@ -75,6 +75,10 @@ def get_dataloaders(config: Dict) -> Tuple[DataLoader, DataLoader]:
         replacement=True
     )
     
+
+    generator = torch.Generator()
+    generator.manual_seed(42)
+
     # Create DataLoaders
     train_loader = DataLoader(
         train_dataset,
@@ -83,8 +87,9 @@ def get_dataloaders(config: Dict) -> Tuple[DataLoader, DataLoader]:
         num_workers=data_cfg.get("num_workers", 0),
         pin_memory=data_cfg.get("pin_memory", False),
         drop_last=True
+        generator=generator
     )
-    
+   
     val_loader = DataLoader(
         val_dataset,
         batch_size=data_cfg["batch_size"],
