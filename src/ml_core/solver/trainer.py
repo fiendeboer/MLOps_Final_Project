@@ -41,6 +41,10 @@ class Trainer:
         self.val_losses = []
         self.val_accuracies = []
 
+	self.grad_norm_epochs = config.get("training", {}).get("grad_norm_epochs", 2)                     
+	self.gradient_norms = {}  
+	self.total_gradient_norms = {} 
+
     def train_epoch(self, dataloader: DataLoader) -> float:
         """Train for one epoch and return average loss"""
         self.model.train()
