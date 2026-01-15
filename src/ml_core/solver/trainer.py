@@ -1,10 +1,12 @@
+
 import json
 import time
-from typing import Any, Dict, Tuple, List
+from typing import Any, Dict, Optional, Tuple, List
 
 import numpy as np
 import torch
 import torch.nn as nn
+from torch.optim import lr_scheduler
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
@@ -48,6 +50,82 @@ class Trainer:
         self.grad_norm_epochs = config.get("training", {}).get("grad_norm_epochs", 2)
         self.gradient_norms = {}  # {epoch: {layer_name: [norms per batch]}}
         self.total_gradient_norms = {}  # {epoch: [total norms per batch]}
+
+        # Learning rate scheduler
+        self.scheduler = self._create_scheduler()
+        self.lr_history = []  # Track LR per epoch
+
+    def _create_scheduler(self) -> Optional[lr_scheduler.LRScheduler]:
+        """
+        Create learning rate scheduler based on config.
+
+        Supported schedulers:
+        - 'reduce_on_plateau': ReduceLROnPlateau (default)
+        - 'step': StepLR
+        - 'exponential': ExponentialLR
+        - 'cosine': CosineAnnealingLR
+        - None: No scheduler
+        """
+        scheduler_cfg = self.config.get("training", {}).get("scheduler", {})
+
+        # Default to ReduceLROnPlateau if no scheduler config provided
+        scheduler_type = scheduler_cfg.get("type", "reduce_on_plateau")
+
+        if scheduler_type is None or scheduler_type == "none":
+            print("No learning rate scheduler configured")
+            return None
+
+        if scheduler_type == "reduce_on_plateau":
+            # Reduce LR when validation loss plateaus
+            return lr_scheduler.ReduceLROnPlateau(
+                self.optimizer,
+                mode=scheduler_cfg.get("mode", "min"),
+                factor=scheduler_cfg.get("factor", 0.1),
+                patience=scheduler_cfg.get("patience", 5),
+                min_lr=scheduler_cfg.get("min_lr", 1e-7),
+                verbose=True
+            )
+        elif scheduler_type == "step":
+            # Decay LR by gamma every step_size epochs
+            return lr_scheduler.StepLR(
+                self.optimizer,
+                step_size=scheduler_cfg.get("step_size", 10),
+                gamma=scheduler_cfg.get("gamma", 0.1)
+            )
+        elif scheduler_type == "exponential":
+            # Decay LR by gamma every epoch
+            return lr_scheduler.ExponentialLR(
+                self.optimizer,
+                gamma=scheduler_cfg.get("gamma", 0.95)
+            )
+        elif scheduler_type == "cosine":
+            # Cosine annealing
+            epochs = self.config.get("training", {}).get("epochs", 10)
+            return lr_scheduler.CosineAnnealingLR(
+                self.optimizer,
+                T_max=scheduler_cfg.get("T_max", epochs),
+                eta_min=scheduler_cfg.get("eta_min", 1e-7)
+            )
+        else:
+            print(f"Unknown scheduler type: {scheduler_type}, using no scheduler")
+            return None
+
+    def _get_current_lr(self) -> float:
+        """Get the current learning rate from the optimizer."""
+        for param_group in self.optimizer.param_groups:
+            return param_group['lr']
+        return 0.0
+
+    def _step_scheduler(self, val_loss: float) -> None:
+        """Step the scheduler after validation."""
+        if self.scheduler is None:
+            return
+
+        # ReduceLROnPlateau requires the metric to step
+        if isinstance(self.scheduler, lr_scheduler.ReduceLROnPlateau):
+            self.scheduler.step(val_loss)
+        else:
+            self.scheduler.step()
 
     def _compute_gradient_norms(self) -> Tuple[Dict[str, float], float]:
         """
@@ -202,6 +280,12 @@ class Trainer:
     def fit(self, train_loader: DataLoader, val_loader: DataLoader) -> Dict[str, List[float]]:
         """Main training loop"""
         epochs = self.config["training"]["epochs"]
+        initial_lr = self._get_current_lr()
+
+        # Determine scheduler type for logging
+        scheduler_type = "None"
+        if self.scheduler is not None:
+            scheduler_type = type(self.scheduler).__name__
 
         print(f"\n{'='*60}")
         print(f"STARTING TRAINING")
@@ -210,6 +294,8 @@ class Trainer:
         print(f"Device: {self.device}")
         print(f"Train samples: {len(train_loader.dataset)}")
         print(f"Val samples: {len(val_loader.dataset)}")
+        print(f"Initial LR: {initial_lr:.6f}")
+        print(f"LR Scheduler: {scheduler_type}")
         print(f"Gradient norm tracking: first {self.grad_norm_epochs} epochs")
         print(f"Results will be saved to: {self.tracker.get_run_dir()}")
         print(f"{'='*60}\n")
@@ -217,7 +303,11 @@ class Trainer:
         for epoch in range(epochs):
             epoch_start = time.time()
 
-            print(f"\nEpoch {epoch+1}/{epochs}")
+            # Get current learning rate at start of epoch
+            current_lr = self._get_current_lr()
+            self.lr_history.append(current_lr)
+
+            print(f"\nEpoch {epoch+1}/{epochs} (LR: {current_lr:.6f})")
             print("-" * 40)
 
             # Training (pass epoch for gradient tracking)
@@ -229,6 +319,10 @@ class Trainer:
             self.val_losses.append(val_loss)
             self.val_accuracies.append(val_acc)
 
+            # Step the learning rate scheduler
+            self._step_scheduler(val_loss)
+            new_lr = self._get_current_lr()
+
             epoch_time = time.time() - epoch_start
 
             # Print epoch results
@@ -236,6 +330,11 @@ class Trainer:
             print(f"  Train Loss: {train_loss:.4f}")
             print(f"  Val Loss:   {val_loss:.4f}")
             print(f"  Val Acc:    {val_acc:.4f}")
+            print(f"  LR:         {current_lr:.6f}", end="")
+            if new_lr != current_lr:
+                print(f" -> {new_lr:.6f} (adjusted)")
+            else:
+                print()
             print(f"  Time:       {epoch_time:.2f}s")
 
             # Print gradient norm summary for tracked epochs
@@ -243,11 +342,12 @@ class Trainer:
             if epoch < self.grad_norm_epochs:
                 grad_norm_summary = self._print_gradient_norm_summary(epoch)
 
-            # Log metrics to CSV (include gradient norms if available)
+            # Log metrics to CSV (include gradient norms and LR)
             metrics = {
                 "train_loss": train_loss,
                 "val_loss": val_loss,
                 "val_accuracy": val_acc,
+                "learning_rate": current_lr,
                 "epoch_time": epoch_time
             }
             metrics.update(grad_norm_summary)
@@ -261,9 +361,11 @@ class Trainer:
                     'epoch': epoch,
                     'model_state_dict': self.model.state_dict(),
                     'optimizer_state_dict': self.optimizer.state_dict(),
+                    'scheduler_state_dict': self.scheduler.state_dict() if self.scheduler else None,
                     'train_loss': train_loss,
                     'val_loss': val_loss,
                     'val_accuracy': val_acc,
+                    'learning_rate': current_lr,
                 }
                 checkpoint_path = self.tracker.get_checkpoint_path(f"best_epoch_{epoch}.pt")
                 torch.save(checkpoint, checkpoint_path)
@@ -280,6 +382,7 @@ class Trainer:
         print(f"Final Validation Loss: {self.val_losses[-1]:.4f}")
         print(f"Final Validation Accuracy: {self.val_accuracies[-1]:.4f}")
         print(f"Best Validation Loss: {self.best_val_loss:.4f}")
+        print(f"LR Schedule: {initial_lr:.6f} -> {self._get_current_lr():.6f}")
         print(f"\nResults saved in: {self.tracker.get_run_dir()}")
         print(f"Metrics CSV: {self.tracker.get_metrics_path()}")
         print(f"{'='*60}")
@@ -291,7 +394,10 @@ class Trainer:
             "train_losses": self.train_losses,
             "val_losses": self.val_losses,
             "val_accuracies": self.val_accuracies,
+            "lr_history": self.lr_history,
             "gradient_norms": self.gradient_norms,
             "total_gradient_norms": self.total_gradient_norms
         }
+
+
 
