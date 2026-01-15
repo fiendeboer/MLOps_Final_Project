@@ -86,7 +86,7 @@ def get_dataloaders(config: Dict) -> Tuple[DataLoader, DataLoader]:
         sampler=sampler,  # Use sampler instead of shuffle
         num_workers=data_cfg.get("num_workers", 0),
         pin_memory=data_cfg.get("pin_memory", False),
-        drop_last=True
+        drop_last=True,
         generator=generator
     )
    
