@@ -1,3 +1,4 @@
+
 {
     "data": {
         "data_path": "data/pcam",
@@ -16,6 +17,16 @@
     "training": {
         "epochs": 3,
         "learning_rate": 0.001,
-        "weight_decay": 1e-4
+        "weight_decay": 1e-4,
+        "save_dir": "experiments/results",
+        "grad_norm_epochs": 2,
+        "scheduler": {
+            "type": "reduce_on_plateau",
+            "factor": 0.1,
+            "patience": 5,
+            "min_lr": 1e-7
+        }
     }
 }
+
+

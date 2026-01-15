@@ -1,340 +1,402 @@
-#!/usr/bin/env python3
-"""
-Training script for CamelyonPatch dataset on Snellius
-"""
+
+import json
+import time
+from typing import Any, Dict, Optional, Tuple, List
+
+import numpy as np
 import torch
 import torch.nn as nn
-import numpy as np
-from torch.utils.data import Dataset, DataLoader
-import h5py
-import sys
-from pathlib import Path
+from torch.optim import lr_scheduler
+from torch.utils.data import DataLoader
+from tqdm import tqdm
 
-# Add src to path
-sys.path.insert(0, str(Path(__file__).parent.parent))
+from ..utils.tracker import ExperimentTracker
 
-from src.ml_core.solver.trainer import Trainer
 
-class CamelyonPatchDataset(Dataset):
-    def __init__(self, x_file, y_file, transform=None):
-        """
-        Args:
-            x_file: Path to H5 file with images
-            y_file: Path to H5 file with labels
-            transform: Optional torchvision transforms
-        """
-        self.x_file = str(x_file)
-        self.y_file = str(y_file)
-        self.transform = transform
-        
-        # First, just try to open and check the files
-        print(f"\nOpening {Path(x_file).name}...")
-        with h5py.File(x_file, 'r') as f:
-            print(f"  Keys in file: {list(f.keys())}")
-            if 'x' in f:
-                self.images_dataset = 'x'
-            elif 'images' in f:
-                self.images_dataset = 'images'
-            elif 'features' in f:
-                self.images_dataset = 'features'
-            else:
-                # Take the first dataset
-                self.images_dataset = list(f.keys())[0]
-            
-            self.num_samples = f[self.images_dataset].shape[0]
-            print(f"  Using dataset '{self.images_dataset}' with {self.num_samples} samples")
-            print(f"  Shape: {f[self.images_dataset].shape}")
-            print(f"  Dtype: {f[self.images_dataset].dtype}")
-        
-        print(f"\nOpening {Path(y_file).name}...")
-        with h5py.File(y_file, 'r') as f:
-            print(f"  Keys in file: {list(f.keys())}")
-            if 'y' in f:
-                self.labels_dataset = 'y'
-            elif 'labels' in f:
-                self.labels_dataset = 'labels'
-            elif 'targets' in f:
-                self.labels_dataset = 'targets'
-            else:
-                # Take the first dataset
-                self.labels_dataset = list(f.keys())[0]
-            
-            labels_shape = f[self.labels_dataset].shape
-            print(f"  Using dataset '{self.labels_dataset}' with shape {labels_shape}")
-            print(f"  Dtype: {f[self.labels_dataset].dtype}")
-            
-            # Verify lengths match
-            if labels_shape[0] != self.num_samples:
-                print(f"  WARNING: Mismatch! Images: {self.num_samples}, Labels: {labels_shape[0]}")
-                # Use the smaller size
-                self.num_samples = min(self.num_samples, labels_shape[0])
-                print(f"  Using {self.num_samples} samples")
-    
-    def __len__(self):
-        return self.num_samples
-    
-    def __getitem__(self, idx):
-        # Ensure idx is within bounds
-        idx = min(idx, self.num_samples - 1)
-        
-        # Open files
-        with h5py.File(self.x_file, 'r') as xf, h5py.File(self.y_file, 'r') as yf:
-            image = xf[self.images_dataset][idx]
-            label = yf[self.labels_dataset][idx]
-        
-        # Convert to torch tensors
-        image = torch.from_numpy(np.array(image)).float()
-        
-        # Handle different image formats
-        if image.dim() == 3:
-            # Assuming (C, H, W) or (H, W, C)
-            if image.shape[0] == 3:  # (C, H, W)
-                pass
-            elif image.shape[2] == 3:  # (H, W, C) -> (C, H, W)
-                image = image.permute(2, 0, 1)
-        
-        # Normalize if values are 0-255
-        if image.max() > 1.0:
-            image = image / 255.0
-        
-        # Process label - convert to Long for CrossEntropyLoss
-        label = torch.from_numpy(np.array(label)).float()
-        
-        # Handle different label shapes
-        if label.dim() > 0:
-            label = label.squeeze()
-            if label.dim() > 0 and label.numel() > 1:
-                # Multi-label or one-hot encoded
-                label = label[0] if len(label) > 0 else 0.0
-        
-        # Ensure label is scalar
-        if label.dim() > 0:
-            label = label.item() if label.numel() == 1 else float(label[0])
-        
-        # Convert to Long type for CrossEntropyLoss
-        label = torch.tensor(label, dtype=torch.long)
-        
-        # Apply transforms if specified
-        if self.transform:
-            image = self.transform(image)
-            
-        return image, label
+class Trainer:
+    def __init__(
+        self,
+        model: nn.Module,
+        optimizer: torch.optim.Optimizer,
+        config: Dict[str, Any],
+        device: str,
+    ):
+        self.model = model.to(device)
+        self.optimizer = optimizer
+        self.config = config
+        self.device = device
 
-class SimpleCNN(nn.Module):
-    def __init__(self, num_classes=2):  # Changed to 2 for binary classification with CrossEntropyLoss
-        super().__init__()
-        self.conv1 = nn.Conv2d(3, 32, kernel_size=3, padding=1)
-        self.conv2 = nn.Conv2d(32, 64, kernel_size=3, padding=1)
-        self.pool = nn.MaxPool2d(2, 2)
-        self.fc1 = nn.Linear(64 * 24 * 24, 128)
-        self.fc2 = nn.Linear(128, 64)
-        self.fc3 = nn.Linear(64, num_classes)  # Output 2 classes
-        self.relu = nn.ReLU()
-        self.dropout = nn.Dropout(0.5)
-    
-    def forward(self, x):
-        x = self.relu(self.conv1(x))
-        x = self.pool(x)
-        x = self.relu(self.conv2(x))
-        x = self.pool(x)
-        x = x.view(x.size(0), -1)
-        x = self.relu(self.fc1(x))
-        x = self.dropout(x)
-        x = self.relu(self.fc2(x))
-        x = self.fc3(x)
-        return x
+        # Loss function for binary classification
+        self.criterion = nn.BCEWithLogitsLoss()
 
-def main():
-    # Config
-    config = {
-        "model": {
-            "name": "camelyon_cnn"
-        },
-        "data": {
-            "num_workers": 2,  # Reduced for stability
-            "data_dir": "data/pcam"
-        },
-        "training": {
-            "epochs": 2,  # Very small for testing
-            "batch_size": 16,  # Smaller for testing
-            "learning_rate": 0.001,
-            "save_dir": "experiments/camelyon_results"
-        }
-    }
-    
-    # Set device
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"Using device: {device}")
-    
-    # Define dataset paths
-    script_dir = Path(__file__).parent
-    base_path = script_dir.parent / "data" / "pcam"
-    
-    # Only use files that exist
-    train_x_path = base_path / "camelyonpatch_level_2_split_train_x.h5"
-    train_y_path = base_path / "camelyonpatch_level_2_split_train_y.h5"
-    valid_x_path = base_path / "camelyonpatch_level_2_split_valid_x.h5"
-    valid_y_path = base_path / "camelyonpatch_level_2_split_valid_y.h5"
-    
-    # Check which files exist
-    print("\nChecking dataset files:")
-    required_files = [
-        ("train_x", train_x_path),
-        ("train_y", train_y_path),
-        ("valid_x", valid_x_path),
-        ("valid_y", valid_y_path),
-    ]
-    
-    all_files_exist = True
-    for name, path in required_files:
-        exists = path.exists()
-        print(f"  {name}: {'✓ FOUND' if exists else '✗ MISSING'}")
-        if not exists:
-            all_files_exist = False
-    
-    if not all_files_exist:
-        print("\nERROR: Missing required dataset files!")
-        return
-    
-    # Create datasets
-    print("\n" + "="*60)
-    print("Creating datasets...")
-    print("="*60)
-    
-    try:
-        train_dataset = CamelyonPatchDataset(train_x_path, train_y_path)
-        val_dataset = CamelyonPatchDataset(valid_x_path, valid_y_path)
-        
-        print(f"\n✓ Datasets created successfully!")
-        print(f"  Train samples: {len(train_dataset):,}")
-        print(f"  Validation samples: {len(val_dataset):,}")
-        
-        # Test loading a few samples
-        print("\nTesting sample loading...")
-        for i in range(3):
-            img, label = train_dataset[i]
-            print(f"  Sample {i}: Image shape={img.shape}, label={label} (type: {label.dtype})")
-        
-    except Exception as e:
-        print(f"\n✗ Error creating datasets: {e}")
-        import traceback
-        traceback.print_exc()
-        return
-    
-    # Create data loaders
-    print("\nCreating data loaders...")
-    train_loader = DataLoader(
-        train_dataset, 
-        batch_size=config["training"]["batch_size"], 
-        shuffle=True,
-        num_workers=0,  # Start with 0 for debugging
-        pin_memory=False
-    )
-    
-    val_loader = DataLoader(
-        val_dataset, 
-        batch_size=config["training"]["batch_size"], 
-        shuffle=False,
-        num_workers=0,
-        pin_memory=False
-    )
-    
-    # Test the data loader
-    print("\nTesting data loader...")
-    try:
-        batch = next(iter(train_loader))
-        images, labels = batch
-        print(f"  Batch images shape: {images.shape}")
-        print(f"  Batch labels shape: {labels.shape}")
-        print(f"  Labels type: {labels.dtype}")
-        print(f"  Labels: {labels[:5].tolist()}")
-        print("✓ Data loader works!")
-    except Exception as e:
-        print(f"✗ Error in data loader: {e}")
-        return
-    
-    # Initialize model - output 2 classes for CrossEntropyLoss
-    print("\nInitializing model...")
-    model = SimpleCNN(num_classes=2)  # Changed to 2 classes
-    print(f"  Model parameters: {sum(p.numel() for p in model.parameters()):,}")
-    
-    # Move to device if GPU is available
-    if device == "cuda":
-        model = model.cuda()
-        print("  Model moved to GPU")
-    
-    optimizer = torch.optim.Adam(model.parameters(), lr=config["training"]["learning_rate"])
-    
-    # Initialize trainer
-    print("\nInitializing trainer...")
-    try:
-        # Initialize the trainer
-        trainer = Trainer(
-            model=model, 
-            optimizer=optimizer, 
-            config=config, 
-            device=device
+        # Initialize ExperimentTracker
+        timestamp = time.strftime("%Y%m%d_%H%M%S")
+        experiment_name = f"{config['model']['name']}_{timestamp}"
+        self.tracker = ExperimentTracker(
+            experiment_name=experiment_name,
+            config=config,
+            base_dir=config["training"]["save_dir"]
         )
-        
-        print("✓ Trainer initialized!")
-        
-        # Check what loss function the trainer is using
-        print(f"  Trainer criterion: {trainer.criterion}")
-        
-        # If it's CrossEntropyLoss, make sure our labels are Long type
-        # (They already are from the dataset class)
-        
-    except Exception as e:
-        print(f"✗ Error initializing trainer: {e}")
-        import traceback
-        traceback.print_exc()
-        return
-    
-    # Train
-    print("\n" + "="*60)
-    print("Starting training...")
-    print("="*60)
-    
-    try:
-        results = trainer.fit(train_loader, val_loader)
-        print("\n✓ Training completed successfully!")
-        
-        # Check for results
-        if results:
-            print(f"\nTraining results: {results}")
-            
-    except Exception as e:
-        print(f"\n✗ Error during training: {e}")
-        import traceback
-        traceback.print_exc()
-        
-        # Debug: Check what's happening in the trainer
-        print("\nDebugging trainer setup:")
-        print(f"  Model output shape test: {model(torch.randn(2, 3, 96, 96)).shape}")
-        print(f"  Sample labels from loader: {next(iter(train_loader))[1][:5]}")
-        print(f"  Sample labels dtype: {next(iter(train_loader))[1].dtype}")
-        return
-    
-    # Verify CSV was created
-    if hasattr(trainer, 'tracker'):
-        csv_path = trainer.tracker.get_metrics_path()
-        print(f"\nChecking for CSV file at: {csv_path}")
-        
-        if csv_path.exists():
-            print("✓ CSV file created successfully!")
-            with open(csv_path, 'r') as f:
-                content = f.read().splitlines()
-                print(f"\nFirst 5 lines of CSV:")
-                for line in content[:5]:
-                    print(f"  {line}")
-        else:
-            print("✗ CSV file not found!")
-    else:
-        print("\nNote: Trainer doesn't have a tracker attribute")
-    
-    print("\n" + "="*60)
-    print("Script completed!")
-    print("="*60)
 
-if __name__ == "__main__":
-    main()
+        # Track best validation loss
+        self.best_val_loss = float('inf')
+
+        # Lists to store losses for plotting
+        self.train_losses = []
+        self.val_losses = []
+        self.val_accuracies = []
+
+        # Gradient norm tracking
+        self.grad_norm_epochs = config.get("training", {}).get("grad_norm_epochs", 2)
+        self.gradient_norms = {}  # {epoch: {layer_name: [norms per batch]}}
+        self.total_gradient_norms = {}  # {epoch: [total norms per batch]}
+
+        # Learning rate scheduler
+        self.scheduler = self._create_scheduler()
+        self.lr_history = []  # Track LR per epoch
+
+    def _create_scheduler(self) -> Optional[lr_scheduler.LRScheduler]:
+        """
+        Create learning rate scheduler based on config.
+
+        Supported schedulers:
+        - 'reduce_on_plateau': ReduceLROnPlateau (default)
+        - 'step': StepLR
+        - 'exponential': ExponentialLR
+        - 'cosine': CosineAnnealingLR
+        - None: No scheduler
+        """
+        scheduler_cfg = self.config.get("training", {}).get("scheduler", {})
+
+        # Default to ReduceLROnPlateau if no scheduler config provided
+        scheduler_type = scheduler_cfg.get("type", "reduce_on_plateau")
+
+        if scheduler_type is None or scheduler_type == "none":
+            print("No learning rate scheduler configured")
+            return None
+
+        if scheduler_type == "reduce_on_plateau":
+            # Reduce LR when validation loss plateaus
+            return lr_scheduler.ReduceLROnPlateau(
+                self.optimizer,
+                mode=scheduler_cfg.get("mode", "min"),
+                factor=scheduler_cfg.get("factor", 0.1),
+                patience=scheduler_cfg.get("patience", 5),
+                min_lr=scheduler_cfg.get("min_lr", 1e-7),
+                verbose=True
+            )
+        elif scheduler_type == "step":
+            # Decay LR by gamma every step_size epochs
+            return lr_scheduler.StepLR(
+                self.optimizer,
+                step_size=scheduler_cfg.get("step_size", 10),
+                gamma=scheduler_cfg.get("gamma", 0.1)
+            )
+        elif scheduler_type == "exponential":
+            # Decay LR by gamma every epoch
+            return lr_scheduler.ExponentialLR(
+                self.optimizer,
+                gamma=scheduler_cfg.get("gamma", 0.95)
+            )
+        elif scheduler_type == "cosine":
+            # Cosine annealing
+            epochs = self.config.get("training", {}).get("epochs", 10)
+            return lr_scheduler.CosineAnnealingLR(
+                self.optimizer,
+                T_max=scheduler_cfg.get("T_max", epochs),
+                eta_min=scheduler_cfg.get("eta_min", 1e-7)
+            )
+        else:
+            print(f"Unknown scheduler type: {scheduler_type}, using no scheduler")
+            return None
+
+    def _get_current_lr(self) -> float:
+        """Get the current learning rate from the optimizer."""
+        for param_group in self.optimizer.param_groups:
+            return param_group['lr']
+        return 0.0
+
+    def _step_scheduler(self, val_loss: float) -> None:
+        """Step the scheduler after validation."""
+        if self.scheduler is None:
+            return
+
+        # ReduceLROnPlateau requires the metric to step
+        if isinstance(self.scheduler, lr_scheduler.ReduceLROnPlateau):
+            self.scheduler.step(val_loss)
+        else:
+            self.scheduler.step()
+
+    def _compute_gradient_norms(self) -> Tuple[Dict[str, float], float]:
+        """
+        Compute L2 norm of gradients for each layer and total.
+        Returns (per_layer_norms, total_norm).
+        """
+        per_layer_norms = {}
+        total_norm_sq = 0.0
+
+        for name, param in self.model.named_parameters():
+            if param.grad is not None:
+                layer_norm = param.grad.data.norm(2).item()
+                per_layer_norms[name] = layer_norm
+                total_norm_sq += layer_norm ** 2
+
+        total_norm = total_norm_sq ** 0.5
+        return per_layer_norms, total_norm
+
+    def train_epoch(self, dataloader: DataLoader, epoch: int = 0) -> float:
+        """Train for one epoch and return average loss"""
+        self.model.train()
+        total_loss = 0.0
+        total_samples = 0
+
+        # Initialize gradient norm tracking for this epoch if within tracking range
+        track_grads = epoch < self.grad_norm_epochs
+        if track_grads:
+            self.gradient_norms[epoch] = {}
+            self.total_gradient_norms[epoch] = []
+
+        for batch_idx, (data, targets) in enumerate(dataloader):
+            # Move data to device
+            data = data.to(self.device)
+            targets = targets.float().unsqueeze(1).to(self.device)  # Shape: [batch_size, 1]
+
+            # Forward pass
+            outputs = self.model(data)
+            loss = self.criterion(outputs, targets)
+
+            # Backward pass
+            self.optimizer.zero_grad()
+            loss.backward()
+
+            # Track gradient norms before optimizer step (for first N epochs)
+            if track_grads:
+                per_layer_norms, total_norm = self._compute_gradient_norms()
+                self.total_gradient_norms[epoch].append(total_norm)
+
+                for layer_name, norm in per_layer_norms.items():
+                    if layer_name not in self.gradient_norms[epoch]:
+                        self.gradient_norms[epoch][layer_name] = []
+                    self.gradient_norms[epoch][layer_name].append(norm)
+
+            self.optimizer.step()
+
+            # Track loss
+            batch_size = data.size(0)
+            total_loss += loss.item() * batch_size
+            total_samples += batch_size
+
+            # Print progress every 10 batches
+            if batch_idx % 10 == 0:
+                grad_info = f" | Grad Norm: {total_norm:.4f}" if track_grads else ""
+                print(f"  Batch {batch_idx}/{len(dataloader)} - Loss: {loss.item():.4f}{grad_info}")
+
+        avg_loss = total_loss / total_samples if total_samples > 0 else 0.0
+        return avg_loss
+
+    def validate(self, dataloader: DataLoader) -> Tuple[float, float]:
+        """Validate and return loss and accuracy"""
+        self.model.eval()
+        total_loss = 0.0
+        total_samples = 0
+        correct = 0
+        
+        with torch.no_grad():
+            for data, targets in dataloader:
+                data = data.to(self.device)
+                targets = targets.float().unsqueeze(1).to(self.device)
+                
+                outputs = self.model(data)
+                loss = self.criterion(outputs, targets)
+                
+                # Calculate accuracy
+                predictions = (torch.sigmoid(outputs) > 0.5).float()
+                correct += (predictions == targets).sum().item()
+                
+                batch_size = data.size(0)
+                total_loss += loss.item() * batch_size
+                total_samples += batch_size
+        
+        avg_loss = total_loss / total_samples if total_samples > 0 else 0.0
+        accuracy = correct / total_samples if total_samples > 0 else 0.0
+        
+        return avg_loss, accuracy
+
+    def _print_gradient_norm_summary(self, epoch: int) -> Dict[str, float]:
+        """Print and return gradient norm statistics for an epoch."""
+        if epoch not in self.total_gradient_norms:
+            return {}
+
+        total_norms = self.total_gradient_norms[epoch]
+        summary = {
+            "total_grad_norm_mean": float(np.mean(total_norms)),
+            "total_grad_norm_std": float(np.std(total_norms)),
+            "total_grad_norm_min": float(np.min(total_norms)),
+            "total_grad_norm_max": float(np.max(total_norms)),
+        }
+
+        print(f"\n  Gradient Norm Summary (Epoch {epoch + 1}):")
+        print(f"    Total Norm - Mean: {summary['total_grad_norm_mean']:.4f}, "
+              f"Std: {summary['total_grad_norm_std']:.4f}")
+        print(f"    Total Norm - Min: {summary['total_grad_norm_min']:.4f}, "
+              f"Max: {summary['total_grad_norm_max']:.4f}")
+
+        # Per-layer summary (top 5 by mean norm)
+        if epoch in self.gradient_norms:
+            layer_means = {}
+            for layer_name, norms in self.gradient_norms[epoch].items():
+                layer_means[layer_name] = float(np.mean(norms))
+
+            sorted_layers = sorted(layer_means.items(), key=lambda x: x[1], reverse=True)
+            print(f"    Top 5 layers by gradient norm:")
+            for layer_name, mean_norm in sorted_layers[:5]:
+                print(f"      {layer_name}: {mean_norm:.6f}")
+
+        return summary
+
+    def _save_gradient_norms(self) -> None:
+        """Save gradient norms to JSON file."""
+        if not self.gradient_norms:
+            return
+
+        grad_norm_path = self.tracker.get_run_dir() / "gradient_norms.json"
+
+        # Convert to serializable format
+        save_data = {
+            "total_norms": {str(k): v for k, v in self.total_gradient_norms.items()},
+            "per_layer_norms": {
+                str(epoch): {
+                    layer: norms for layer, norms in layers.items()
+                }
+                for epoch, layers in self.gradient_norms.items()
+            }
+        }
+
+        with open(grad_norm_path, 'w') as f:
+            json.dump(save_data, f, indent=2)
+
+        print(f"  Gradient norms saved to: {grad_norm_path}")
+
+    def fit(self, train_loader: DataLoader, val_loader: DataLoader) -> Dict[str, List[float]]:
+        """Main training loop"""
+        epochs = self.config["training"]["epochs"]
+        initial_lr = self._get_current_lr()
+
+        # Determine scheduler type for logging
+        scheduler_type = "None"
+        if self.scheduler is not None:
+            scheduler_type = type(self.scheduler).__name__
+
+        print(f"\n{'='*60}")
+        print(f"STARTING TRAINING")
+        print(f"{'='*60}")
+        print(f"Epochs: {epochs}")
+        print(f"Device: {self.device}")
+        print(f"Train samples: {len(train_loader.dataset)}")
+        print(f"Val samples: {len(val_loader.dataset)}")
+        print(f"Initial LR: {initial_lr:.6f}")
+        print(f"LR Scheduler: {scheduler_type}")
+        print(f"Gradient norm tracking: first {self.grad_norm_epochs} epochs")
+        print(f"Results will be saved to: {self.tracker.get_run_dir()}")
+        print(f"{'='*60}\n")
+
+        for epoch in range(epochs):
+            epoch_start = time.time()
+
+            # Get current learning rate at start of epoch
+            current_lr = self._get_current_lr()
+            self.lr_history.append(current_lr)
+
+            print(f"\nEpoch {epoch+1}/{epochs} (LR: {current_lr:.6f})")
+            print("-" * 40)
+
+            # Training (pass epoch for gradient tracking)
+            train_loss = self.train_epoch(train_loader, epoch=epoch)
+            self.train_losses.append(train_loss)
+
+            # Validation
+            val_loss, val_acc = self.validate(val_loader)
+            self.val_losses.append(val_loss)
+            self.val_accuracies.append(val_acc)
+
+            # Step the learning rate scheduler
+            self._step_scheduler(val_loss)
+            new_lr = self._get_current_lr()
+
+            epoch_time = time.time() - epoch_start
+
+            # Print epoch results
+            print(f"\nEpoch {epoch+1} Summary:")
+            print(f"  Train Loss: {train_loss:.4f}")
+            print(f"  Val Loss:   {val_loss:.4f}")
+            print(f"  Val Acc:    {val_acc:.4f}")
+            print(f"  LR:         {current_lr:.6f}", end="")
+            if new_lr != current_lr:
+                print(f" -> {new_lr:.6f} (adjusted)")
+            else:
+                print()
+            print(f"  Time:       {epoch_time:.2f}s")
+
+            # Print gradient norm summary for tracked epochs
+            grad_norm_summary = {}
+            if epoch < self.grad_norm_epochs:
+                grad_norm_summary = self._print_gradient_norm_summary(epoch)
+
+            # Log metrics to CSV (include gradient norms and LR)
+            metrics = {
+                "train_loss": train_loss,
+                "val_loss": val_loss,
+                "val_accuracy": val_acc,
+                "learning_rate": current_lr,
+                "epoch_time": epoch_time
+            }
+            metrics.update(grad_norm_summary)
+
+            self.tracker.log_epoch_metrics(epoch=epoch, metrics=metrics)
+
+            # Save checkpoint if it's the best so far
+            if val_loss < self.best_val_loss:
+                self.best_val_loss = val_loss
+                checkpoint = {
+                    'epoch': epoch,
+                    'model_state_dict': self.model.state_dict(),
+                    'optimizer_state_dict': self.optimizer.state_dict(),
+                    'scheduler_state_dict': self.scheduler.state_dict() if self.scheduler else None,
+                    'train_loss': train_loss,
+                    'val_loss': val_loss,
+                    'val_accuracy': val_acc,
+                    'learning_rate': current_lr,
+                }
+                checkpoint_path = self.tracker.get_checkpoint_path(f"best_epoch_{epoch}.pt")
+                torch.save(checkpoint, checkpoint_path)
+                print(f"  Saved best checkpoint to: {checkpoint_path}")
+
+        # Save gradient norms to file
+        self._save_gradient_norms()
+
+        # Final summary
+        print(f"\n{'='*60}")
+        print("TRAINING COMPLETE")
+        print(f"{'='*60}")
+        print(f"Final Training Loss: {self.train_losses[-1]:.4f}")
+        print(f"Final Validation Loss: {self.val_losses[-1]:.4f}")
+        print(f"Final Validation Accuracy: {self.val_accuracies[-1]:.4f}")
+        print(f"Best Validation Loss: {self.best_val_loss:.4f}")
+        print(f"LR Schedule: {initial_lr:.6f} -> {self._get_current_lr():.6f}")
+        print(f"\nResults saved in: {self.tracker.get_run_dir()}")
+        print(f"Metrics CSV: {self.tracker.get_metrics_path()}")
+        print(f"{'='*60}")
+
+        # Close tracker
+        self.tracker.close()
+
+        return {
+            "train_losses": self.train_losses,
+            "val_losses": self.val_losses,
+            "val_accuracies": self.val_accuracies,
+            "lr_history": self.lr_history,
+            "gradient_norms": self.gradient_norms,
+            "total_gradient_norms": self.total_gradient_norms
+        }
+
+
