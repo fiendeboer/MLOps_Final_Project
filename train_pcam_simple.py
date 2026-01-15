@@ -51,8 +51,14 @@ def main():
     if device == "cuda":
         print(f"GPU: {torch.cuda.get_device_name(0)}")
         print(f"Memory: {torch.cuda.get_device_properties(0).total_memory / 1e9:.2f} GB")
-    
-    # Create dataloaders
+    #NEW: Enable deterministic algorithms
+  
+    if torch.cuda.is_available():
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
+        torch.use_deterministic_algorithms(True, warn_only=True)    
+   
+   # Create dataloaders
     print("\nCreating dataloaders...")
     train_loader, val_loader = get_dataloaders(config)
     print(f"Train batches: {len(train_loader)}")
