@@ -14,7 +14,7 @@ Don't forget to setup CI and linting!
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
 ### 1. Installation
 Clone the repository and set up your isolated environment.
