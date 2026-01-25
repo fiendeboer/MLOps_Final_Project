@@ -1,21 +1,27 @@
-from typing import List
+from typing import List, Dict
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 
 class MLP(nn.Module):
-    def __init__(
-        self,
-        input_shape: List[int],
-        hidden_units: List[int],
-        num_classes: int = 2,
-        dropout_rate: float = 0.2,
-    ):
+    def __init__(self, config: Dict):
+
         super().__init__()
 
+        model_config = config["model"]
+        input_shape = model_config["input_shape"]
+        hidden_units = model_config["hidden_units"]
+        num_classes = model_config["num_classes"]
+        dropout_rate = model_config["dropout_rate"]  
+
         self.input_dim = input_shape[0] * input_shape[1] * input_shape[2]
+        self.flatten = nn.Flatten()
+        
         layers = []
+        layers.append(nn.Flatten())
+
         in_features = self.input_dim
 
         for hidden in hidden_units:
@@ -27,9 +33,8 @@ class MLP(nn.Module):
         # map to num_classes (e.g., 2 for binary because we are using CrossEntropyLoss)
         layers.append(nn.Linear(in_features, num_classes))
 
-        self.network = nn.Sequential(*layers)
-        self.flatten = nn.Flatten()
+        self.model = nn.Sequential(*layers)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.flatten(x)
-        return self.network(x)
+
+        return self.model(x)
