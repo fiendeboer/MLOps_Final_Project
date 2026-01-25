@@ -11,7 +11,7 @@ class TestMLPImplementation:
     def test_forward_pass(self, sample_config):
         """Verifies the model flattens input and outputs correct logit shapes."""
         model = MLP(sample_config)
-        x = torch.randn(8, *sample_config["model"]["input_shape"])
+        x = torch.randn(8, *sample_config["input_shape"])
         output = model(x)
         assert output.shape == (
             8,
@@ -28,7 +28,7 @@ class TestMLPImplementation:
         initial_val = param.clone()
 
         # Step
-        x = torch.randn(2, sample_config["model"]["input_shape"])
+        x = torch.randn(2, sample_config["input_shape"])
         y = torch.tensor([0, 1], dtype=torch.long)
         loss = torch.nn.functional.cross_entropy(model(x), y)
         loss.backward()
