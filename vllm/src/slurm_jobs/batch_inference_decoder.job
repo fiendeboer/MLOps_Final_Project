@@ -15,15 +15,15 @@ MODEL="Qwen/Qwen3-4B-AWQ"
 INPUT_FILE="tcga_data/tcga_reports.jsonl"
 OUTPUT_FILE="vllm/src/data/results_${SLURM_JOB_ID}.jsonl"
 MODE="no_think" 
-CONCURRENCY=8
+CONCURRENCY=32
 
 # --- Start vLLM Server in Background ---
 apptainer exec --nv -B "$PWD" "$CONTAINER_PATH" \
   vllm serve "$MODEL" \
   --port $PORT \
-  --max-num-seqs 8 \
+  --max-num-seqs 32 \
   --max-model-len 2048 \
-  --gpu-memory-utilization 0.8 &
+  --gpu-memory-utilization 0.9 &
 
 # Store the process ID of the server
 SERVER_PID=$!
@@ -41,7 +41,7 @@ echo "Server is up! Starting inference..."
 
 # --- Run Batch Inference ---
 apptainer exec --nv -B "$PWD" "$CONTAINER_PATH" \
-  python3 python_scripts/batch_inference_decoder.py \
+  python3 vllm/src/python_scripts/batch_inference_decoder.py \
   --input "$INPUT_FILE" \
   --output "$OUTPUT_FILE" \
   --temperature 0.7 \

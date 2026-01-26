@@ -53,6 +53,8 @@ apptainer exec --nv -B "$PWD" "$CONTAINER_PATH" \
 # --- Cleanup ---
 kill $SERVER_PID
 
+sleep 5
+
 # --- Configuration ---
 MODEL="Qwen/Qwen3-Embedding-0.6B"
 
