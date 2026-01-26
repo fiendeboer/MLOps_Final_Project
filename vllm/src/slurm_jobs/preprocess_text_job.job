@@ -5,79 +5,91 @@
 #SBATCH --ntasks=1
 #SBATCH --mem=16G
 #SBATCH --cpus-per-task=4
-#SBATCH --time=1:00:00
+#SBATCH --time=5:30:00
 #SBATCH --output=vllm_pipeline_%j.log
 #SBATCH --error=vllm_pipeline_%j.err
 
-# Configuration
-CONTAINER="/projects/2/managed_datasets/containers/vllm/cuda-13.0-vllm.sif"
-INPUT_FILE="/home/scur2311/MLOps_Final_Project/tcga_data/tcga_reports.jsonl"
+# --- Configuration ---
+export PORT=$(shuf -i 10000-60000 -n 1)
+export CONTAINER_PATH="/projects/2/managed_datasets/containers/vllm/cuda-13.0-vllm.sif"
+MODEL="Qwen/Qwen3-4B-AWQ"
+INPUT_FILE="tcga_data/tcga_reports.jsonl"
+OUTPUT_FILE="/home/scur2311/MLOps_Final_Project/vllm/src/data/results_${SLURM_JOB_ID}.jsonl"
+MODE="no_think" 
+CONCURRENCY=32
 
-wait_for_server() {
-    local port=$1
-    local pid=$2
-    while ! curl -s "http://localhost:$port/health" > /dev/null; do
-        if ! kill -0 $pid 2>/dev/null; then
-            echo "Error: vLLM server failed to start."
-            exit 1
-        fi
-        sleep 2
-    done
-}
-
-# STAGE 1: Generation
-echo "Starting Stage 1: Decoding/Generation..."
-PORT_GEN=$(shuf -i 10000-60000 -n 1)
-MODEL_GEN="Qwen/Qwen3-4B-AWQ"
-OUTPUT_GEN="vllm/src/data/results_${SLURM_JOB_ID}.jsonl"
-
-apptainer exec --nv -B "$PWD" "$CONTAINER" \
-  vllm serve "$MODEL_GEN" \
-  --port $PORT_GEN \
+# --- Start vLLM Server in Background ---
+apptainer exec --nv -B "$PWD" "$CONTAINER_PATH" \
+  vllm serve "$MODEL" \
+  --port $PORT \
   --max-num-seqs 32 \
   --max-model-len 2048 \
-  --gpu-memory-utilization 0.8 &
+  --gpu-memory-utilization 0.9 &
 
+# Store the process ID of the server
 SERVER_PID=$!
-wait_for_server $PORT_GEN $SERVER_PID
 
-apptainer exec --nv -B "$PWD" "$CONTAINER" \
+# --- Wait for Server to be Ready ---
+echo "Waiting for vLLM server to start on port $PORT..."
+while ! curl -s "http://localhost:$PORT/health" > /dev/null; do
+    if ! kill -0 $SERVER_PID 2>/dev/null; then
+        echo "Error: vLLM server failed to start."
+        exit 1
+    fi
+    sleep 2
+done
+echo "Server is up! Starting inference..."
+
+# --- Run Batch Inference ---
+apptainer exec --nv -B "$PWD" "$CONTAINER_PATH" \
   python3 vllm/src/python_scripts/batch_inference_decoder.py \
   --input "$INPUT_FILE" \
-  --output "$OUTPUT_GEN" \
+  --output "$OUTPUT_FILE" \
   --temperature 0.7 \
-  --port $PORT_GEN \
-  --mode "no_think" \
-  --concurrency 32
+  --port $PORT \
+  --mode "$MODE" \
+  --concurrency $CONCURRENCY
 
+# --- Cleanup ---
 kill $SERVER_PID
-echo "Stage 1 complete. Clearing GPU memory..."
-sleep 15
 
-# STAGE 2: Embedding
-echo "Starting Stage 2: Encoding/Embedding..."
-PORT_EMBED=$(shuf -i 10000-60000 -n 1)
-MODEL_EMBED="Qwen/Qwen3-Embedding-0.6B"
+# --- Configuration ---
+MODEL="Qwen/Qwen3-Embedding-0.6B"
 
+# --- 1. Start vLLM Server (Background) ---
+# Added '&' to background and fixed missing backslash on the seqs line
 apptainer exec --nv -B "$PWD" "$CONTAINER" \
-  vllm serve "$MODEL_EMBED" \
-  --port $PORT_EMBED \
+  vllm serve "$MODEL" \
+  --port $PORT \
   --task embed \
-  --gpu-memory-utilization 0.4 \
-  --max-num-seqs 128 \
+  --gpu-memory-utilization 0.8 \
+  --max-num-seqs 32 \
   --max-model-len 4096 &
 
+# Store the process ID
 SERVER_PID=$!
-wait_for_server $PORT_EMBED $SERVER_PID
 
+# --- 2. Wait for Server to be Ready ---
+echo "Waiting for vLLM embedding server to start on port $PORT..."
+while ! curl -s "http://localhost:$PORT/health" > /dev/null; do
+    if ! kill -0 $SERVER_PID 2>/dev/null; then
+        echo "Error: vLLM embedding server failed to start."
+        exit 1
+    fi
+    sleep 2
+done
+echo "Embedding server is up! Starting processing..."
+
+# --- 3. Run Async Client ---
 apptainer exec --nv -B "$PWD" "$CONTAINER" \
   python3 vllm/src/python_scripts/batch_inference_encoder.py \
-  --input "$OUTPUT_GEN" \
-  --output "vllm/src/data/embeddings.pkl" \
-  --port $PORT_EMBED \
+  --input "$OUTPUT_FILE" \
+  --output "/home/scur2311/MLOps_Final_Project/vllm/src/data/embeddings_${SLURM_JOB_ID}.pkl" \
+  --port $PORT \
   --is_query \
-  --task_description "Given the following, what diagnosis is the text alluding to most likely? Answer as if you were an experienced expert pathologist & give a clean leaderboard (enumeration), no added text around it." \
+  --task_description "Given the following, what diagnosis is the text alluding to most likely? Answer as if you were an experienced expert pathologist." \
   --concurrency 32
 
+# --- 4. Cleanup ---
+echo "Processing complete. Shutting down server..."
 kill $SERVER_PID
-echo "Full pipeline complete."

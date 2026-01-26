@@ -8,3 +8,4 @@ experiments/results/
 *.err
 *.log
 results_*.jsonl
+*.pkl
