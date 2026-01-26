@@ -1,41 +1,86 @@
-from pathlib import Path
-from typing import Dict, Tuple
+import pickle
+import torch
+from torch.utils.data import DataLoader, random_split, Dataset
 
-import numpy as np
-from torch.utils.data import DataLoader, WeightedRandomSampler
-from torchvision import transforms
+# Step 1: Load embeddings and labels from .pkl files
+def load_pkl_embeddings(data_path: str, labels_path: str):
+    """
+    Load embeddings and labels from pickle files.
+    Args:
+        data_path (str): Path to the embeddings pkl file.
+        labels_path (str): Path to the labels pkl file.
+    Returns:
+        data (dict): Dictionary of embeddings {patient_id: embedding array}.
+        labels (dict): Dictionary of labels {patient_id: class label}.
+    """
+    # Load embeddings (patient_id -> embedding)
+    with open(data_path, "rb") as f:
+        data = pickle.load(f)
 
-from .pcam import PCAMDataset
+    # Load labels (patient_id -> class label)
+    with open(labels_path, "rb") as f:
+        labels = pickle.load(f)
 
+    assert set(data.keys()) == set(labels.keys()), "Embedding and label keys do not match!"
+    
+    return data, labels
 
-def get_dataloaders(config: Dict) -> Tuple[DataLoader, DataLoader]:
-    data_cfg = config["data"]
-    base_path = Path(data_cfg["data_path"])
+# Step 2: Define PyTorch Dataset for patient embeddings
+class PatientEmbeddingDataset(Dataset):
+    """
+    Custom Dataset for patient embeddings and labels.
+    """
+    def __init__(self, data: dict, labels: dict):
+        """
+        Args:
+            data (dict): Patient embeddings, {patient_id: embedding array}.
+            labels (dict): Labels for classification, {patient_id: class label}.
+        """
+        self.data = data
+        self.labels = labels
+        self.patient_ids = list(data.keys())  # Ensure matching order
 
-    def create_loader(split: str, use_sampler: bool = False):
-        x_p = str(base_path / f"camelyonpatch_level_2_split_{split}_x.h5")
-        y_p = str(base_path / f"camelyonpatch_level_2_split_{split}_y.h5")
+    def __len__(self):
+        return len(self.patient_ids)
 
-        # Using ToTensor handles the (C, H, W) conversion and scaling to [0, 1]
-        ds = PCAMDataset(x_p, y_p, transform=transforms.ToTensor())
+    def __getitem__(self, idx):
+        """
+        Return a single sample (features, label) corresponding to idx.
+        """
+        patient_id = self.patient_ids[idx]
+        embedding = self.data[patient_id]
+        label = self.labels[patient_id]  # Multiclass labels (0 to 32)
+        return torch.tensor(embedding, dtype=torch.float32), torch.tensor(label, dtype=torch.long)
 
-        sampler = None
-        if use_sampler:
-            # Flatten labels for weight calculation
-            labels = ds.y_data[:].flatten()
-            class_counts = np.bincount(labels)
-            weights = 1.0 / class_counts[labels]
-            sampler = WeightedRandomSampler(weights, len(weights))
+# Step 3: Create DataLoaders for training and validation
+def get_dataloaders(data_path: str, labels_path: str, config: dict):
+    """
+    Create PyTorch DataLoaders for training and validation sets.
+    Args:
+        data_path (str): Path to embeddings .pkl file.
+        labels_path (str): Path to labels .pkl file.
+        config (dict): Configuration dictionary.
+    Returns:
+        train_loader, val_loader: PyTorch DataLoaders.
+    """
+    print("Loading embeddings and labels...")
+    data, labels = load_pkl_embeddings(data_path, labels_path)
 
-        return DataLoader(
-            ds,
-            batch_size=data_cfg["batch_size"],
-            sampler=sampler,
-            num_workers=data_cfg.get("num_workers", 0),
-            shuffle=(sampler is None),  # Shuffle only if not using sampler
-        )
+    # Wrap data in Dataset
+    dataset = PatientEmbeddingDataset(data, labels)
 
-    train_loader = create_loader("train", use_sampler=True)
-    val_loader = create_loader("valid", use_sampler=False)
+    # Train/validation split
+    train_split = config["data"].get("train_split", 0.8)
+    train_size = int(len(dataset) * train_split)
+    val_size = len(dataset) - train_size
+    torch.manual_seed(config["data"]["random_seed"])  # Reproducibility in split
+    train_dataset, val_dataset = random_split(dataset, [train_size, val_size])
 
+    # Dataloaders
+    batch_size = config["training"]["batch_size"]
+    num_workers = config["data"].get("num_workers", 0)
+    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=num_workers)
+    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers)
+
+    print(f"Training samples: {train_size}, Validation samples: {val_size}")
     return train_loader, val_loader
