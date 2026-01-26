@@ -12,7 +12,7 @@
 export PORT=$(shuf -i 10000-60000 -n 1)
 export CONTAINER_PATH="/projects/2/managed_datasets/containers/vllm/cuda-13.0-vllm.sif"
 MODEL="Qwen/Qwen3-4B-AWQ"
-INPUT_FILE="tcga_data/tcga_reports.jsonl"
+INPUT_FILE="vllm/src/data/example_results.jsonl"
 OUTPUT_FILE="vllm/src/data/results_${SLURM_JOB_ID}.jsonl"
 MODE="no_think" 
 CONCURRENCY=32

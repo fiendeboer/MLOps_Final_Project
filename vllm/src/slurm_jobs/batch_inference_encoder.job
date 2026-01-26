@@ -40,7 +40,7 @@ echo "Embedding server is up! Starting processing..."
 # --- 3. Run Async Client ---
 apptainer exec --nv -B "$PWD" "$CONTAINER" \
   python3 vllm/src/python_scripts/batch_inference_encoder.py \
-  --input "vllm/src/data/results_18691989.jsonl" \
+  --input "vllm/src/data/results_18701850.jsonl" \
   --output "vllm/src/data/embeddings.pkl" \
   --port $PORT \
   --is_query \
