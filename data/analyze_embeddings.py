@@ -145,29 +145,6 @@ def main():
     # Check alignment
     valid_pids = analyze_alignment(titan_data, reports_dict, labels_df)
 
-    # Recommendations
-    print("\n" + "="*80)
-    print("RECOMMENDATIONS")
-    print("="*80)
-
-    max_embeddings = max(embeddings_per_patient.values())
-    patients_multiple = sum(1 for v in embeddings_per_patient.values() if v > 1)
-
-    print(f"\n1. Multiple Embeddings Handling:")
-    print(f"   - {patients_multiple} patients have multiple WSI embeddings")
-    print(f"   - Maximum embeddings per patient: {max_embeddings}")
-    print(f"   - Consider: average pooling, attention mechanism, or use first only")
-
-    print(f"\n2. Patient-Aware Splitting:")
-    print(f"   - Use {len(valid_pids)} patients with complete data")
-    print(f"   - Split by patient ID (not by embeddings)")
-    print(f"   - Recommended: 70% train, 15% val, 15% test")
-
-    print(f"\n3. Next Steps:")
-    print(f"   - Create a preprocessing script to extract and align all data")
-    print(f"   - Use vLLM to clean reports → create text embeddings")
-    print(f"   - Build TCGADataset class combining visual + text embeddings")
-    print(f"   - Implement late-fusion MLP model")
 
 if __name__ == "__main__":
     main()
