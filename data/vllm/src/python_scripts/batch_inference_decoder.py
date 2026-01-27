@@ -25,7 +25,30 @@ async def process_item(client, item, args, semaphore):
         try:
             response = await client.chat.completions.create(
                 model="Qwen/Qwen3-4B-AWQ",
-                messages=[{"role": "user", "content": final_prompt}],
+                messages=[{
+                            "role": "system", 
+                            "content": (
+                                "You are an expert pathologist."
+                                "Your task is to extract clinical facts into a STRICT template."
+                                "Do not write sentences. Do not add conversational filler."
+                                "If information is missing, leave out the entire line, dont write the name or value, "
+                                "seriously if the information is missing, do not try to write 'Not Specified', just leave"
+                                "it out."
+                                "Use exactly this format for every response (if possible):"
+                                "- DIAGNOSIS: (Type of cancer)"
+                                "- DIFFERENTIATION: (Grade G1-G4 or differentiation level)"
+                                "- INVASION/SPREAD: (Vascular, lymphatic, or perineural invasion)"
+                                "- MARGIN STATUS: (R0, R1, or distance to margin)"
+                                "- NODAL INVOLVEMENT: (X/Y, no spaces)"
+                                "- TNM STAGE: (T0N0M0 where 0 is the value)"
+                                "- BIOMARKERS/IMMUNOHISTOCHEMISTRY: (ER/PR/HER2 for breast, glial markers for brain, etc.)"
+                                "- ANATOMICAL LOCATION: (Specific organ or sub-site)"
+                                "Again, if one of the answers is 'Not specified', leave the whole thing out, it is "
+                                "useless information if you leave it in, just do not."
+                                )
+                            },
+                            {"role": "user", "content": final_prompt}
+                        ],
                 temperature=temp,
                 top_p=top_p,
                 extra_body={"top_k": top_k, "min_p": 0.0},
