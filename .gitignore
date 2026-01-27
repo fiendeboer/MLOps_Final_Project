@@ -7,5 +7,3 @@ experiments/results/
 *.egg-info/
 *.err
 *.log
-results_*.jsonl
-*.pkl
