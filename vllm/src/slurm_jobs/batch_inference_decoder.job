@@ -5,15 +5,15 @@
 #SBATCH --ntasks=1
 #SBATCH --mem 8G
 #SBATCH --cpus-per-task=2
-#SBATCH --time=00:10:00
+#SBATCH --time=01:00:00
 #SBATCH --output=vllm_batch_decoding%j.log
 
 # --- Configuration ---
 export PORT=$(shuf -i 10000-60000 -n 1)
 export CONTAINER_PATH="/projects/2/managed_datasets/containers/vllm/cuda-13.0-vllm.sif"
 MODEL="Qwen/Qwen3-4B-AWQ"
-INPUT_FILE="vllm/src/data/example_results.jsonl"
-OUTPUT_FILE="vllm/src/data/results_${SLURM_JOB_ID}.jsonl"
+INPUT_FILE="tcga_data/tcga_reports_prompted.jsonl"
+OUTPUT_FILE="tcga_data/tcga_reports_cleaned.jsonl" 
 MODE="no_think" 
 CONCURRENCY=32
 
@@ -22,7 +22,7 @@ apptainer exec --nv -B "$PWD" "$CONTAINER_PATH" \
   vllm serve "$MODEL" \
   --port $PORT \
   --max-num-seqs 32 \
-  --max-model-len 2048 \
+  --max-model-len 4096 \
   --gpu-memory-utilization 0.9 &
 
 # Store the process ID of the server
@@ -47,7 +47,8 @@ apptainer exec --nv -B "$PWD" "$CONTAINER_PATH" \
   --temperature 0.7 \
   --port $PORT \
   --mode "$MODE" \
-  --concurrency $CONCURRENCY
+  --concurrency $CONCURRENCY \
+  --max_tokens 512 
 
 # --- Cleanup ---
 kill $SERVER_PID
