@@ -1,0 +1,39 @@
+
+model:
+  name: "mlp_pcam"
+  input_shape: [3, 96, 96]
+  hidden_units:  [1024, 512, 256]
+  num_classes: 1
+  dropout_rate: 0.3
+  activation: "relu"
+
+data:
+  data_dir: "data/pcam"
+  num_workers: 2
+  train_split: 0.8
+  random_seed: 42
+  sampling:
+    replacement: true
+  statistics:
+    sample_size: 1000
+  normalize: true
+  clip_values: true
+  clip_range: [0.0, 255.0]
+
+
+
+training:
+  batch_size: 32
+  max_grad_norm: 1.0
+  epochs: 5
+  learning_rate: 0.0001
+  weight_decay: 0.0001
+  save_dir: "experiments/results"
+  grad_norm_epochs: 2
+  scheduler:
+    type: "reduce_on_plateau"
+    factor: 0.1
+    patience: 5
+    min_lr: 1.0e-7
+
+
