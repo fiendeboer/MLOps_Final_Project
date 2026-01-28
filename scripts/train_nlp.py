@@ -11,6 +11,7 @@ if not hasattr(numpy, "_core"):
 import torch
 import yaml
 import sys
+import pickle
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -54,6 +55,7 @@ def main():
     )
 
     trainer.fit(train_loader, val_loader)
+
 
 if __name__ == "__main__":
     main()

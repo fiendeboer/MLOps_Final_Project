@@ -2,11 +2,11 @@
 #SBATCH --job-name=mlp_train
 #SBATCH --partition=gpu_course
 #SBATCH --gres=gpu:1
-#SBATCH --time=01:00:00
+#SBATCH --time=00:10:00
 #SBATCH --output=train_%j.out
 #SBATCH --error=train_%j.err
-#SBATCH --cpus-per-task=2
-#SBATCH --mem=8G
+#SBATCH --cpus-per-task=1
+#SBATCH --mem=2G
 
 module load 2025
 module load Python/3.13.1-GCCcore-14.2.0

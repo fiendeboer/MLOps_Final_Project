@@ -314,116 +314,133 @@ class Trainer:
 
 
     def fit(self, train_loader: DataLoader, val_loader: DataLoader) -> Dict[str, Any]:
+        epochs = self.config["training"]["epochs"]
+        initial_lr = self._get_current_lr()
+        scheduler_type = type(self.scheduler).__name__ if self.scheduler else "None"
 
-	    epochs = self.config["training"]["epochs"]
-	    initial_lr = self._get_current_lr()
-	    scheduler_type = type(self.scheduler).__name__ if self.scheduler else "None"
+        print("\n" + "=" * 60)
+        print("STARTING TRAINING")
+        print("=" * 60)
+        print(f"Epochs: {epochs}")
+        print(f"Device: {self.device}")
+        print(f"Train samples: {len(train_loader.dataset)}")
+        print(f"Val samples: {len(val_loader.dataset)}")
+        print(f"Initial LR: {initial_lr:.6f}")
+        print(f"LR Scheduler: {scheduler_type}")
+        print(f"Gradient norm tracking: first {self.grad_norm_epochs} epochs")
+        print(f"Max grad norm: {self.max_grad_norm}")
+        print("=" * 60 + "\n")
 
-	    print("\n" + "=" * 60)
-	    print("STARTING TRAINING")
-	    print("=" * 60)
-	    print(f"Epochs: {epochs}")
-	    print(f"Device: {self.device}")
-	    print(f"Train samples: {len(train_loader.dataset)}")
-	    print(f"Val samples: {len(val_loader.dataset)}")
-	    print(f"Initial LR: {initial_lr:.6f}")
-	    print(f"LR Scheduler: {scheduler_type}")
-	    print(f"Gradient norm tracking: first {self.grad_norm_epochs} epochs")
-	    print(f"Max grad norm: {self.max_grad_norm}")
-	    print("=" * 60 + "\n")
+        for epoch in range(epochs):
+            epoch_start = time.time()
+            current_lr = self._get_current_lr()
+            self.lr_history.append(current_lr)
 
-	    for epoch in range(epochs):
-	        epoch_start = time.time()
-	        current_lr = self._get_current_lr()
-	        self.lr_history.append(current_lr)
+            print(f"\nEpoch {epoch + 1}/{epochs} (LR: {current_lr:.6f})")
+            print("-" * 40)
 
-	        print(f"\nEpoch {epoch + 1}/{epochs} (LR: {current_lr:.6f})")
-	        print("-" * 40)
+            train_loss, train_acc = self.train_epoch(train_loader, epoch)
+            self.train_losses.append(train_loss)
 
-	        train_loss, train_acc = self.train_epoch(train_loader, epoch)
-	        self.train_losses.append(train_loss)
+            val_metrics = self.validate(val_loader)
+            val_loss = val_metrics["val_loss"]
+            val_acc = val_metrics["accuracy"]
+            macro_f1 = val_metrics["macro_f1"]
+            micro_f1 = val_metrics["micro_f1"]
 
-	        val_metrics = self.validate(val_loader)
-	        val_loss = val_metrics["val_loss"]
-	        val_acc = val_metrics["accuracy"]
-	        macro_f1 = val_metrics["macro_f1"]
-	        micro_f1 = val_metrics["micro_f1"]
+            self.val_losses.append(val_loss)
+            self.val_accuracies.append(val_acc)
+            self.val_f1s.append(macro_f1)
+            self.val_mif1s.append(micro_f1)
 
-	        self.val_losses.append(val_loss)
-	        self.val_accuracies.append(val_acc)
-	        self.val_f1s.append(macro_f1)
-	        self.val_mif1s.append(micro_f1)
+            metrics_to_log = {
+                "train_loss": train_loss,
+                "train_acc": train_acc,
+                "val_loss": val_loss,
+                "val_accuracy": val_acc,
+                "val_macro_f1": macro_f1,
+                "val_micro_f1": micro_f1,
+                "learning_rate": current_lr
+            }
 
-	        self._step_scheduler(val_loss)
-	        new_lr = self._get_current_lr()
+            self.tracker.log_metrics(epoch, metrics_to_log)
+            y_true = val_metrics["all_targets"]
+            y_pred = val_metrics["all_preds"]
 
-	        epoch_time = time.time() - epoch_start
+            self.tracker.log_confusion_matrix(
+                y_true=y_true, 
+                y_pred=y_pred, 
+                epoch=epoch
+            )
 
-	        print(f"\nEpoch {epoch + 1} Summary:")
-	        print(f"  Train Loss: {train_loss:.4f}")
-	        print(f"  Train Acc:  {train_acc:.4f}")
-	        print(f"  Val Loss:   {val_loss:.4f}")
-	        print(f"  Val Acc:    {val_acc:.4f}")
-	        print(f"  Macro F1:  {macro_f1:.4f}")
-	        print(f"  Micro F1:  {micro_f1:.4f}")
-	        print(f"  LR:         {current_lr:.6f}", end="")
-	        if new_lr != current_lr:
-	            print(f" -> {new_lr:.6f} (adjusted)")
-	        else:
-	            print()
-	        print(f"  Time:       {epoch_time:.2f}s")
+            self._step_scheduler(val_loss)
+            new_lr = self._get_current_lr()
 
-	        save_dir = Path(self.config["training"]["save_dir"]) / "checkpoints"
-	        save_dir.mkdir(parents=True, exist_ok=True)
-	        checkpoint = {
-	            "epoch": epoch,
-	            "model_state_dict": self.model.state_dict(),
-	            "optimizer_state_dict": self.optimizer.state_dict(),
-	            "scheduler_state_dict": self.scheduler.state_dict() if self.scheduler else None,
-	            "train_loss": train_loss,
-	            "val_loss": val_loss,
-	            "train_acc": train_acc,
-	            "val_acc": val_acc,
-	            "macro_f1": macro_f1,
-	            "micro_f1": micro_f1,
-	            "learning_rate": current_lr,
-	        }
+            epoch_time = time.time() - epoch_start
 
-	        epoch_ckpt_path = save_dir / f"model_epoch_{epoch:03d}.pt"
-	        torch.save(checkpoint, epoch_ckpt_path)
-	        print(f"  Saved epoch checkpoint to: {epoch_ckpt_path}")
+            print(f"\nEpoch {epoch + 1} Summary:")
+            print(f"  Train Loss: {train_loss:.4f}")
+            print(f"  Train Acc:  {train_acc:.4f}")
+            print(f"  Val Loss:   {val_loss:.4f}")
+            print(f"  Val Acc:    {val_acc:.4f}")
+            print(f"  Macro F1:  {macro_f1:.4f}")
+            print(f"  Micro F1:  {micro_f1:.4f}")
+            print(f"  LR:         {current_lr:.6f}", end="")
+            if new_lr != current_lr:
+                print(f" -> {new_lr:.6f} (adjusted)")
+            else:
+                print()
+            print(f"  Time:       {epoch_time:.2f}s")
 
-	        if val_loss < self.best_val_loss:
-	            self.best_val_loss = val_loss
-	            best_ckpt_path = save_dir / "best_model.pt"
-	            torch.save(checkpoint, best_ckpt_path)
-	            self.tracker.log_model(self.model)
-	            print(f"  Updated best checkpoint to: {best_ckpt_path}")
+            save_dir = Path(self.config["training"]["save_dir"]) / "checkpoints"
+            save_dir.mkdir(parents=True, exist_ok=True)
+            checkpoint = {
+                "epoch": epoch,
+                "model_state_dict": self.model.state_dict(),
+                "optimizer_state_dict": self.optimizer.state_dict(),
+                "scheduler_state_dict": self.scheduler.state_dict() if self.scheduler else None,
+                "train_loss": train_loss,
+                "val_loss": val_loss,
+                "train_acc": train_acc,
+                "val_acc": val_acc,
+                "macro_f1": macro_f1,
+                "micro_f1": micro_f1,
+                "learning_rate": current_lr,
+            }
 
-	    self._save_gradient_norms()
+            epoch_ckpt_path = save_dir / f"model_epoch_{epoch:03d}.pt"
+            torch.save(checkpoint, epoch_ckpt_path)
+            print(f"  Saved epoch checkpoint to: {epoch_ckpt_path}")
 
-	    print("\n" + "=" * 60)
-	    print("TRAINING COMPLETE")
-	    print("=" * 60)
-	    print(f"Final Training Loss: {self.train_losses[-1]:.4f}")
-	    print(f"Final Validation Loss: {self.val_losses[-1]:.4f}")
-	    print(f"Final Validation Accuracy: {self.val_accuracies[-1]:.4f}")
-	    print(f"Best Validation Loss: {self.best_val_loss:.4f}")
-	    print(f"LR Schedule: {initial_lr:.6f} -> {self._get_current_lr():.6f}")
-	    print(f"\nResults saved in: {self.tracker.get_run_dir()}")
-	    print("=" * 60)
+            if val_loss < self.best_val_loss:
+                self.best_val_loss = val_loss
+                best_ckpt_path = save_dir / "best_model.pt"
+                torch.save(checkpoint, best_ckpt_path)
+                self.tracker.log_model(self.model)
+                print(f"  Updated best checkpoint to: {best_ckpt_path}")
 
-	    self.tracker.close()
+        self._save_gradient_norms()
 
-	    return {
-	        "train_losses": self.train_losses,
-	        "val_losses": self.val_losses,
-	        "train_accuracies": self.train_accuracies,
-	        "val_accuracies": self.val_accuracies,
-	        "val_macro_f1s": self.val_f1s,
-	        "val_micro_f1s": self.val_mif1s,
-	        "lr_history": self.lr_history,
-	        "gradient_norms": self.gradient_norms,
-	        "total_gradient_norms": self.total_gradient_norms,
-	    }
+        print("\n" + "=" * 60)
+        print("TRAINING COMPLETE")
+        print("=" * 60)
+        print(f"Final Training Loss: {self.train_losses[-1]:.4f}")
+        print(f"Final Validation Loss: {self.val_losses[-1]:.4f}")
+        print(f"Final Validation Accuracy: {self.val_accuracies[-1]:.4f}")
+        print(f"Best Validation Loss: {self.best_val_loss:.4f}")
+        print(f"LR Schedule: {initial_lr:.6f} -> {self._get_current_lr():.6f}")
+        print(f"\nResults saved in: {self.tracker.get_run_dir()}")
+        print("=" * 60)
 
+        self.tracker.close()
+
+        return {
+            "train_losses": self.train_losses,
+            "val_losses": self.val_losses,
+            "val_accuracies": self.val_accuracies,
+            "val_macro_f1s": self.val_f1s,
+            "val_micro_f1s": self.val_mif1s,
+            "lr_history": self.lr_history,
+            "gradient_norms": self.gradient_norms,
+            "total_gradient_norms": self.total_gradient_norms,
+        }
