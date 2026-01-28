@@ -269,7 +269,7 @@ class Trainer:
 
         return avg_loss, accuracy
 
-    def validate(self, dataloader: DataLoader) -> Dict[str, Any]:
+    def validate(self, dataloader: DataLoader, epoch: int) -> Dict[str, Any]:
         self.model.eval()
         all_targets = []
         all_preds = []
@@ -277,9 +277,12 @@ class Trainer:
         total_loss = 0.0
         total_samples = 0
         correct = 0
+        latencies = []
 
         with torch.no_grad():
             for data, targets in dataloader:
+                batch_start = time.time()
+                
                 if isinstance(data, (list, tuple)):
                     data = [d.float().to(self.device) for d in data]
                     batch_size = data[0].size(0)
@@ -288,6 +291,10 @@ class Trainer:
                     data = data.float().to(self.device)
                     batch_size = data.size(0)
                     outputs = self.model(data)
+
+                if self.device != 'cpu':
+                    torch.cuda.synchronize()
+                latencies.append(time.time() - batch_start)
 
                 targets = targets.long().to(self.device)
                 loss = self.criterion(outputs, targets)
@@ -301,6 +308,10 @@ class Trainer:
 
                 all_targets.extend(targets.cpu().numpy())
                 all_preds.extend(preds.cpu().numpy())
+
+        avg_latency = numpy.mean(latencies) if latencies else 0.0
+
+        self.tracker.log_metrics(epoch, {"avg_inference_latency_batch": avg_latency})
 
         all_targets_arr = numpy.array(all_targets)
         all_preds_arr = numpy.array(all_preds)
@@ -339,6 +350,9 @@ class Trainer:
         print(f"Max grad norm: {self.max_grad_norm}")
         print("=" * 60 + "\n")
 
+        num_workers = getattr(train_loader, 'num_workers', 0)
+        self.tracker.log_metrics(0, {"dataloader_workers": float(num_workers)})
+
         for epoch in range(epochs):
             epoch_start = time.time()
             current_lr = self._get_current_lr()
@@ -350,7 +364,7 @@ class Trainer:
             train_loss, train_acc = self.train_epoch(train_loader, epoch)
             self.train_losses.append(train_loss)
 
-            val_metrics = self.validate(val_loader)
+            val_metrics = self.validate(val_loader, epoch)
             val_loss = val_metrics["val_loss"]
             val_acc = val_metrics["accuracy"]
             macro_f1 = val_metrics["macro_f1"]

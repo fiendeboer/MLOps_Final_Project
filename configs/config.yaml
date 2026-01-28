@@ -13,7 +13,7 @@ data:
   text_path: "data/vllm/src/data/embeddings_18782415.pkl"
   labels_path: "data/tcga_data/tcga_patient_to_cancer_type.pkl"
   split_path: "data/tcga_data/splits/patient_splits.json"
-  num_workers: 2
+  num_workers: 12
   train_split: 0.8
   random_seed: 42
   sampling:
