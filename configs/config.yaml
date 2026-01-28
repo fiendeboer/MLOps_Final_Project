@@ -1,14 +1,17 @@
 
 model:
-  name: "mlp_nlp"
-  input_shape: [3, 96, 96]
+  name: "mlp_tcga"
+  input_dim: 768 #+text embedding dimension
   hidden_units:  [1024, 512, 256]
-  num_classes: 1
+  num_classes: 33
   dropout_rate: 0.3
   activation: "relu"
 
 data:
   data_dir: "data/tcga_data"
+  visual_path: "data/tcga_titan_embeddings.pkl"  #change 
+  text_path: "data/tcga_text_embeddings.pkl"   #this too
+  labels_path: "data/tcga_patient_to_cancer_type.pkl"   #and this
   num_workers: 2
   train_split: 0.8
   random_seed: 42
@@ -23,9 +26,9 @@ data:
 
 
 training:
-  batch_size: 32
+  batch_size: 2
   max_grad_norm: 1.0
-  epochs: 5
+  epochs: 1
   learning_rate: 0.0001
   weight_decay: 0.0001
   save_dir: "experiments/results"
@@ -35,5 +38,3 @@ training:
     factor: 0.1
     patience: 5
     min_lr: 1.0e-7
-
-

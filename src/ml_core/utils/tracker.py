@@ -29,7 +29,7 @@ class ExperimentTracker:
         self.csv_file = open(self.csv_path, "w", newline="")
         self.csv_writer = csv.writer(self.csv_file)
 
-        header = ["epoch", "train_loss", "val_loss", "val_accuracy", "val_fbeta", "val_roc_auc", "val_pr_auc"]
+        header = ["epoch", "train_loss", "val_loss", "val_accuracy", "val_macro_f1", "val_micro_f1"]
         self.csv_writer.writerow(header)
 
         self.tb_writer = SummaryWriter(log_dir=str(self.run_dir / "tensorboard_logs"))
@@ -51,7 +51,7 @@ class ExperimentTracker:
             epoch (int): Epoch number.
             metrics (dict): Dictionary of metric names and values.
         """
-        row = [epoch] + [metrics.get(col, None) for col in ["train_loss", "val_loss", "val_accuracy", "val_fbeta", "val_roc_auc", "val_pr_auc"]]
+        row = [epoch] + [metrics.get(col, None) for col in ["train_loss", "val_loss", "val_accuracy", "val_macro_f1", "val_micro_f1"]]
         self.csv_writer.writerow(row)
         self.csv_file.flush()
 
@@ -76,7 +76,7 @@ class ExperimentTracker:
 
     def log_model(self, model: torch.nn.Module):
         """Log the model architecture to TensorBoard and MLflow."""
-        dummy_input = torch.zeros((1, *model.input_dim))
+        dummy_input = torch.zeros((1, model.input_dim))
         self.tb_writer.add_graph(model, dummy_input)
         mlflow.pytorch.log_model(model, "model")
 

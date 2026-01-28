@@ -1,8 +1,16 @@
 __pycache__/
 *.pyc
+experiments/
 experiments/logs/
 experiments/results/
 .env
 .DS_Store
 *.egg-info/
+mlruns/
+*.log
 data/
+*.pkl
+*.pt
+*.h5
+venv/
+__pycache__/
