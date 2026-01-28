@@ -1,0 +1,10 @@
+/var/spool/slurm/slurmd/job18817798/slurm_script: line 21: venv_mlops/bin/activate: No such file or directory
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import torch; print(torch.__version__)
+    ^^^^^^^^^^^^
+ModuleNotFoundError: No module named 'torch'
+Traceback (most recent call last):
+  File "/gpfs/home2/scur2311/MLOps_Final_Project/scripts/train_nlp.py", line 11, in <module>
+    import torch
+ModuleNotFoundError: No module named 'torch'
