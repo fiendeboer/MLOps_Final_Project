@@ -196,14 +196,7 @@ def create_patient_splits(
         }, f, indent=2)
     print(f"  - {mapping_file}")
 
-    print("\n" + "="*80)
-    print("✓ SPLIT CREATION COMPLETE")
-    print("="*80)
-    print(f"\nNext steps:")
-    print(f"  1. Review splits in {output_dir}/")
-    print(f"  2. Create prompted reports for vLLM")
-    print(f"  3. Run vLLM decoder → encoder pipeline")
-    print(f"  4. Implement TCGAMultiModalDataset using these splits")
+    
 
     return splits
 
