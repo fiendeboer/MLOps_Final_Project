@@ -418,7 +418,7 @@ class Trainer:
 	    return {
 	        "train_losses": self.train_losses,
 	        "val_losses": self.val_losses,
-	        "train_accuracies": self.train_losses,
+	        "train_accuracies": self.train_accuracies,
 	        "val_accuracies": self.val_accuracies,
 	        "val_macro_f1s": self.val_f1s,
 	        "val_micro_f1s": self.val_mif1s,
