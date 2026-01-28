@@ -262,7 +262,7 @@ class Trainer:
         epoch_duration = time.time() - start_time
         throughput = total_samples / epoch_duration if epoch_duration > 0 else 0.0
 
-        self.tracker.log_metrics(epoch, {"throughput_samples_per_sec": throughput})
+        self.tracker.log_metrics(epoch, {"throughput": throughput})
 
         avg_loss = total_loss / total_samples if total_samples > 0 else 0.0
         accuracy = correct / total_samples if total_samples > 0 else 0.0
