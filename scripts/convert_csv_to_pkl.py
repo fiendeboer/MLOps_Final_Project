@@ -2,7 +2,7 @@ import pandas as pd
 import pickle
 
 csv_path = 'data/tcga_data/tcga_patient_to_cancer_type.csv'
-output_path = 'data/tcga_data/tcga_patients_to_cancer_type.pkl'
+output_path = 'data/tcga_data/tcga_patient_to_cancer_type.pkl'
 
 df = pd.read_csv(csv_path)
 
