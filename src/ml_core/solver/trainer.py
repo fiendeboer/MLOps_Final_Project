@@ -2,6 +2,7 @@ import time
 from typing import Optional, Dict, List, Any, Tuple
 from sklearn.metrics import f1_score
 import json
+from pathlib import Path
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
@@ -217,10 +218,17 @@ class Trainer:
             self.total_gradient_norms[epoch] = []
 
         for batch_idx, (data, targets) in enumerate(dataloader):
-            data = data.float().to(self.device)
-            targets = targets.long().to(self.device)
+            if isinstance(data, (list, tuple)):
+                data = [d.float().to(self.device) for d in data]
+            else:
+                data = data.float().to(self.device)
 
-            outputs = self.model(data)
+            targets = targets.to(self.device)
+
+            if isinstance(data, (list, tuple)):
+                outputs = self.model(*data) 
+            else:
+                outputs = self.model(data)
             loss = self.criterion(outputs, targets)
 
             self.optimizer.zero_grad()
@@ -237,7 +245,10 @@ class Trainer:
             )
             self.optimizer.step()
 
-            batch_size = data.size(0)
+            if isinstance(data, (list, tuple)):
+                batch_size = data[0].size(0)
+            else:
+                batch_size = data.size(0)
             total_loss += loss.item() * batch_size
             total_samples += batch_size
 
@@ -251,53 +262,55 @@ class Trainer:
         return avg_loss, accuracy
 
     def validate(self, dataloader: DataLoader) -> Dict[str, Any]:
-	    self.model.eval()
-	    all_targets = []
-	    all_preds = []
+        self.model.eval()
+        all_targets = []
+        all_preds = []
 
-	    total_loss = 0.0
-	    total_samples = 0
-	    correct = 0
+        total_loss = 0.0
+        total_samples = 0
+        correct = 0
 
-	    with torch.no_grad():
-	        for data, targets in dataloader:
-	            data = data.float().to(self.device)
-	            targets = targets.long().to(self.device)
+        with torch.no_grad():
+            for data, targets in dataloader:
+                if isinstance(data, (list, tuple)):
+                    data = [d.float().to(self.device) for d in data]
+                    batch_size = data[0].size(0)
+                    outputs = self.model(*data)
+                else:
+                    data = data.float().to(self.device)
+                    batch_size = data.size(0)
+                    outputs = self.model(data)
 
-	            outputs = self.model(data)
-	            loss = self.criterion(outputs, targets)
+                targets = targets.long().to(self.device)
+                loss = self.criterion(outputs, targets)
 
-	            total_loss += loss.item() * data.size(0)
-	            total_samples += data.size(0)
+                total_loss += loss.item() * batch_size
+                total_samples += batch_size
 
-	            probs = torch.softmax(outputs, dim=1)
-	            preds = probs.argmax(dim=1)
-	            correct += (preds == targets).sum().item()
+                probs = torch.softmax(outputs, dim=1)
+                preds = probs.argmax(dim=1)
+                correct += (preds == targets).sum().item()
 
-	            all_targets.extend(targets.cpu().numpy())
-	            all_preds.extend(preds.cpu().numpy())
+                all_targets.extend(targets.cpu().numpy())
+                all_preds.extend(preds.cpu().numpy())
 
-	    all_targets_arr = np.array(all_targets)
-	    all_preds_arr = np.array(all_preds)
+        all_targets_arr = numpy.array(all_targets)
+        all_preds_arr = numpy.array(all_preds)
 
-	    accuracy = correct / total_samples if total_samples > 0 else 0.0
+        accuracy = correct / total_samples if total_samples > 0 else 0.0
+        macro_f1 = f1_score(all_targets_arr, all_preds_arr, average="macro")
+        micro_f1 = f1_score(all_targets_arr, all_preds_arr, average="micro")
 
-	    macro_f1 = f1_score(all_targets_arr, all_preds_arr, average="macro")
-	    micro_f1 = f1_score(all_targets_arr, all_preds_arr, average="micro")
+        avg_loss = total_loss / total_samples if total_samples > 0 else 0.0
 
-	    self.val_f1s.append(macro_f1)
-	    self.val_mif1s.append(micro_f1)
-
-	    avg_loss = total_loss / total_samples if total_samples > 0 else 0.0
-
-	    return {
-	        "val_loss": avg_loss,
-	        "accuracy": accuracy,
-	        "macro_f1": macro_f1,
-	        "micro_f1": micro_f1,
-	        "all_targets": all_targets_arr,
-	        "all_preds": all_preds_arr,
-	    }
+        return {
+            "val_loss": avg_loss,
+            "accuracy": accuracy,
+            "macro_f1": macro_f1,
+            "micro_f1": micro_f1,
+            "all_targets": all_targets_arr,
+            "all_preds": all_preds_arr,
+        }
 
 
     def fit(self, train_loader: DataLoader, val_loader: DataLoader) -> Dict[str, Any]:
@@ -384,7 +397,7 @@ class Trainer:
 	            self.best_val_loss = val_loss
 	            best_ckpt_path = save_dir / "best_model.pt"
 	            torch.save(checkpoint, best_ckpt_path)
-	            self.tracker.log_model(self.model, name=f"model_epoch_{epoch}")
+	            self.tracker.log_model(self.model)
 	            print(f"  Updated best checkpoint to: {best_ckpt_path}")
 
 	    self._save_gradient_norms()

@@ -78,8 +78,13 @@ class ExperimentTracker:
 
     def log_model(self, model: torch.nn.Module):
         """Log the model architecture to TensorBoard and MLflow."""
-        dummy_input = torch.zeros((1, model.input_dim))
-        self.tb_writer.add_graph(model, dummy_input)
+        device = next(model.parameters()).device
+
+        dummy_visual = torch.randn(1, 1024).to(device)
+        dummy_text = torch.randn(1, 768).to(device)
+
+        self.tb_writer.add_graph(model, (dummy_visual, dummy_text))
+        
         mlflow.pytorch.log_model(model, "model")
 
     def log_model_checkpoint(self, model: torch.nn.Module, epoch: int, optimizer: torch.optim.Optimizer):
