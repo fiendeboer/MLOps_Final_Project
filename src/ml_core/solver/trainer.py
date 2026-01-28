@@ -211,6 +211,8 @@ class Trainer:
         total_loss = 0.0
         total_samples = 0
         correct = 0
+        
+        start_time = time.time()
 
         track_grads = epoch < self.grad_norm_epochs
         if track_grads:
@@ -249,12 +251,18 @@ class Trainer:
                 batch_size = data[0].size(0)
             else:
                 batch_size = data.size(0)
+
             total_loss += loss.item() * batch_size
             total_samples += batch_size
 
             probs = torch.softmax(outputs, dim=1)
             preds = probs.argmax(dim=1)
             correct += (preds == targets).sum().item()
+
+        epoch_duration = time.time() - start_time
+        throughput = total_samples / epoch_duration if epoch_duration > 0 else 0.0
+
+        self.tracker.log_metrics(epoch, {"throughput_samples_per_sec": throughput})
 
         avg_loss = total_loss / total_samples if total_samples > 0 else 0.0
         accuracy = correct / total_samples if total_samples > 0 else 0.0
