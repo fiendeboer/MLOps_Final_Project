@@ -29,7 +29,7 @@ data:
 training:
   batch_size: 32
   max_grad_norm: 1.0
-  epochs: 20
+  epochs: 5
   learning_rate: 0.0001
   weight_decay: 0.0001
   save_dir: "experiments/results"
@@ -40,3 +40,13 @@ training:
     mode: "min"
     patience: 3
     min_lr: 1.0e-7
+
+
+search_space:
+  hidden_units: 
+    - [1024, 512, 256]
+    - [512, 256, 128]
+    - [256, 128, 64]
+  dropout_rate: [0.1, 0.2, 0.3, 0.4]
+  batch_size: [32, 64, 128]
+  learning_rate: [0.00001, 0.0001, 0.001]
