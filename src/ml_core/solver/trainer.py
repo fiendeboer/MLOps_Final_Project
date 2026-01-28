@@ -1,12 +1,16 @@
 import time
-from typing import Any, Dict, Tuple
-
+from typing import Optional, Dict, List, Any, Tuple
+from sklearn.metrics import f1_score
+import json
+from pathlib import Path
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
+from torch.optim import lr_scheduler
 from tqdm import tqdm
+import numpy
 
-from ..utils import ExperimentTracker, setup_logger
+from ..utils.tracker import ExperimentTracker, setup_logger
 
 
 class Trainer:
@@ -16,29 +20,25 @@ class Trainer:
         optimizer: torch.optim.Optimizer,
         config: Dict[str, Any],
         device: str,
+        tracker: Any,
     ):
         self.model = model.to(device)
         self.optimizer = optimizer
         self.config = config
         self.device = device
+        self.tracker = tracker
         
         metrics_cfg = config.get("metrics", {})
         mlflow_cfg = config.get("mlflow", {})
         self.log_artifacts = bool(mlflow_cfg.get("log_artifacts", True))
-
         
         self.criterion = nn.CrossEntropyLoss()
 
-        # TODO: Initialize ExperimentTracker
         training_cfg = config.get("training", {})
         self.grad_norm_epochs = training_cfg.get("grad_norm_epochs", 2)
         self.max_grad_norm = float(training_cfg.get("max_grad_norm", 1.0))
         self.gradient_norms: Dict[int, Dict[str, List[float]]] = {}
         self.total_gradient_norms: Dict[int, List[float]] = {}
-
-        timestamp = time.strftime("%Y%m%d_%H%M%S")
-        experiment_name = f"{config['model']['name']}_{timestamp}"
-        self.tracker = ExperimentTracker(experiment_name=experiment_name, config=config)
 
         # Track best validation loss
         self.best_val_loss = float("inf")
@@ -53,9 +53,7 @@ class Trainer:
         self.val_f1s: List[float] = []
         self.val_mif1s: List[float] = []
         self.val_ma1s: List[float] = []
-
-        
-            self.val_pr_aucs: List[float] = []
+        self.val_pr_aucs: List[float] = []
 
         # Learning rate scheduler
         self.scheduler = self._create_scheduler()
@@ -208,19 +206,13 @@ class Trainer:
         print(f"  Gradient norms saved to: {grad_norm_path}")
 
 
-    def train_epoch(self, dataloader: DataLoader, epoch_idx: int) -> Tuple[float, float, float]:
-
-        
-        # TODO: Implement Training Loop
-        # 1. Iterate over dataloader
-        # 2. Move data to device
-        # 3. Forward pass, Calculate Loss
-        # 4. Backward pass, Optimizer step
-        # 5. Track metrics (Loss, Accuracy, F1)
-        
+    def train_epoch(self, dataloader: DataLoader, epoch: int) -> float:
         self.model.train()
         total_loss = 0.0
         total_samples = 0
+        correct = 0
+        
+        start_time = time.time()
 
         track_grads = epoch < self.grad_norm_epochs
         if track_grads:
@@ -228,33 +220,18 @@ class Trainer:
             self.total_gradient_norms[epoch] = []
 
         for batch_idx, (data, targets) in enumerate(dataloader):
-            data = data.float().to(self.device)
-            targets = targets.float().unsqueeze(1).to(self.device)  
+            if isinstance(data, (list, tuple)):
+                data = [d.float().to(self.device) for d in data]
+            else:
+                data = data.float().to(self.device)
 
-            outputs = self.model(data)
+            targets = targets.to(self.device)
 
-            if torch.isnan(outputs).any():
-                print(f"[DEBUG] NaN in model outputs at batch {batch_idx}")
-                print("  outputs min:", outputs.min().item(), "max:", outputs.max().item())
-                print("  data min:", data.min().item(), "max:", data.max().item())
-                print("  sample targets:", targets[:5].view(-1).tolist())
-
+            if isinstance(data, (list, tuple)):
+                outputs = self.model(*data) 
+            else:
+                outputs = self.model(data)
             loss = self.criterion(outputs, targets)
-
-            if torch.isnan(loss):
-                print(
-                    f"\n[!] CRITICAL ERROR: NaN loss detected at Batch {batch_idx}!"
-                )
-                print("  loss:", loss)
-                print(
-                    "  outputs min:", outputs.min().item(),
-                    "max:", outputs.max().item()
-                )
-                print(
-                    "  targets min:", targets.min().item(),
-                    "max:", targets.max().item()
-                )
-                raise ValueError("NaN loss detected during training.")
 
             self.optimizer.zero_grad()
             loss.backward()
@@ -270,72 +247,95 @@ class Trainer:
             )
             self.optimizer.step()
 
-            batch_size = data.size(0)
+            if isinstance(data, (list, tuple)):
+                batch_size = data[0].size(0)
+            else:
+                batch_size = data.size(0)
+
             total_loss += loss.item() * batch_size
             total_samples += batch_size
 
-            if batch_idx % 10 == 0:
-                grad_info = ""
-                if track_grads and self.total_gradient_norms[epoch]:
-                    grad_info = f" | Grad Norm: {self.total_gradient_norms[epoch][-1]:.4f}"
-                print(
-                    f"  Batch {batch_idx}/{len(dataloader)} - Loss: {loss.item():.4f}{grad_info}"
-                )
+            probs = torch.softmax(outputs, dim=1)
+            preds = probs.argmax(dim=1)
+            correct += (preds == targets).sum().item()
 
-        avg_loss = total_loss / total_samples if total_samples > 0 else 0.0
-        return float(avg_loss)
+        epoch_duration = time.time() - start_time
+        throughput = total_samples / epoch_duration if epoch_duration > 0 else 0.0
 
-    def validate(
-        self, dataloader: DataLoader
-    ) -> Tuple[float, float, np.ndarray, np.ndarray, np.ndarray]:
-        """Validate and return loss, accuracy, targets, probs, preds."""
-        self.model.eval()
-        all_targets: List[float] = []
-        all_probs: List[float] = []
-        total_loss = 0.0
-        total_samples = 0
-        correct = 0
-
-        with torch.no_grad():
-            for data, targets in dataloader:
-                data = data.to(self.device)
-                targets = targets.float().unsqueeze(1).to(self.device)
-
-                outputs = self.model(data)
-                loss = self.criterion(outputs, targets)
-
-                probs = torch.sigmoid(outputs).cpu().numpy()
-
-                all_targets.extend(targets.cpu().numpy())
-                all_probs.extend(probs)
-
-                # Accuracy
-                predictions = (probs > self.pred_threshold).astype(np.float32)
-                correct += (predictions == targets.cpu().numpy()).sum().item()
-
-                batch_size = data.size(0)
-                total_loss += loss.item() * batch_size
-                total_samples += batch_size
+        self.tracker.log_metrics(epoch, {"throughput_samples_per_sec": throughput})
 
         avg_loss = total_loss / total_samples if total_samples > 0 else 0.0
         accuracy = correct / total_samples if total_samples > 0 else 0.0
 
-        all_targets_arr = np.array(all_targets)
-        all_probs_arr = np.array(all_probs)
-        all_preds_arr = (all_probs_arr > self.pred_threshold).astype(float)
+        return avg_loss, accuracy
 
-        return avg_loss, accuracy, all_targets_arr, all_probs_arr, all_preds_arr
+    def validate(self, dataloader: DataLoader, epoch: int) -> Dict[str, Any]:
+        self.model.eval()
+        all_targets = []
+        all_preds = []
 
-    def fit(
-        self, train_loader: DataLoader, val_loader: DataLoader
-    ) -> Dict[str, Any]:
-        """Main training loop."""
+        total_loss = 0.0
+        total_samples = 0
+        correct = 0
+        latencies = []
+
+        with torch.no_grad():
+            for data, targets in dataloader:
+                batch_start = time.time()
+                
+                if isinstance(data, (list, tuple)):
+                    data = [d.float().to(self.device) for d in data]
+                    batch_size = data[0].size(0)
+                    outputs = self.model(*data)
+                else:
+                    data = data.float().to(self.device)
+                    batch_size = data.size(0)
+                    outputs = self.model(data)
+
+                if self.device != 'cpu':
+                    torch.cuda.synchronize()
+                latencies.append(time.time() - batch_start)
+
+                targets = targets.long().to(self.device)
+                loss = self.criterion(outputs, targets)
+
+                total_loss += loss.item() * batch_size
+                total_samples += batch_size
+
+                probs = torch.softmax(outputs, dim=1)
+                preds = probs.argmax(dim=1)
+                correct += (preds == targets).sum().item()
+
+                all_targets.extend(targets.cpu().numpy())
+                all_preds.extend(preds.cpu().numpy())
+
+        avg_latency = numpy.mean(latencies) if latencies else 0.0
+
+        self.tracker.log_metrics(epoch, {"avg_inference_latency_batch": avg_latency})
+
+        all_targets_arr = numpy.array(all_targets)
+        all_preds_arr = numpy.array(all_preds)
+
+        accuracy = correct / total_samples if total_samples > 0 else 0.0
+        macro_f1 = f1_score(all_targets_arr, all_preds_arr, average="macro")
+        micro_f1 = f1_score(all_targets_arr, all_preds_arr, average="micro")
+
+        avg_loss = total_loss / total_samples if total_samples > 0 else 0.0
+
+        return {
+            "val_loss": avg_loss,
+            "accuracy": accuracy,
+            "macro_f1": macro_f1,
+            "micro_f1": micro_f1,
+            "all_targets": all_targets_arr,
+            "all_preds": all_preds_arr,
+        }
+
+
+    def fit(self, train_loader: DataLoader, val_loader: DataLoader) -> Dict[str, Any]:
         epochs = self.config["training"]["epochs"]
         initial_lr = self._get_current_lr()
-
-        scheduler_type = "None"
-        if self.scheduler is not None:
-            scheduler_type = type(self.scheduler).__name__
+        scheduler_type = type(self.scheduler).__name__ if self.scheduler else "None"
 
         print("\n" + "=" * 60)
         print("STARTING TRAINING")
@@ -350,47 +350,51 @@ class Trainer:
         print(f"Max grad norm: {self.max_grad_norm}")
         print("=" * 60 + "\n")
 
+        num_workers = getattr(train_loader, 'num_workers', 0)
+        self.tracker.log_metrics(0, {"dataloader_workers": float(num_workers)})
+
         for epoch in range(epochs):
             epoch_start = time.time()
-
             current_lr = self._get_current_lr()
             self.lr_history.append(current_lr)
 
             print(f"\nEpoch {epoch + 1}/{epochs} (LR: {current_lr:.6f})")
             print("-" * 40)
 
-            train_loss = self.train_epoch(train_loader, epoch=epoch)
+            train_loss, train_acc = self.train_epoch(train_loader, epoch)
             self.train_losses.append(train_loss)
 
-            val_loss, val_acc, all_targets, all_probs, all_preds = self.validate(
-                val_loader
-            )
+            val_metrics = self.validate(val_loader, epoch)
+            val_loss = val_metrics["val_loss"]
+            val_acc = val_metrics["accuracy"]
+            macro_f1 = val_metrics["macro_f1"]
+            micro_f1 = val_metrics["micro_f1"]
+
             self.val_losses.append(val_loss)
             self.val_accuracies.append(val_acc)
+            self.val_f1s.append(macro_f1)
+            self.val_mif1s.append(micro_f1)
 
-            # Compute additional metrics
-            try:
-                fbeta = fbeta_score(
-                    all_targets, all_preds, beta=self.fbeta_beta
-                )
-            except Exception:
-                fbeta = float("nan")
+            metrics_to_log = {
+                "train_loss": train_loss,
+                "train_acc": train_acc,
+                "val_loss": val_loss,
+                "val_accuracy": val_acc,
+                "val_macro_f1": macro_f1,
+                "val_micro_f1": micro_f1,
+                "learning_rate": current_lr
+            }
 
-            try:
-                roc_auc = roc_auc_score(all_targets, all_probs)
-            except Exception:
-                roc_auc = float("nan")
+            self.tracker.log_metrics(epoch, metrics_to_log)
+            y_true = val_metrics["all_targets"]
+            y_pred = val_metrics["all_preds"]
 
-            try:
-                pr_auc = average_precision_score(all_targets, all_probs)
-            except Exception:
-                pr_auc = float("nan")
+            self.tracker.log_confusion_matrix(
+                y_true=y_true, 
+                y_pred=y_pred, 
+                epoch=epoch
+            )
 
-            self.val_fbetas.append(fbeta)
-            self.val_roc_aucs.append(roc_auc)
-            self.val_pr_aucs.append(pr_auc)
-
-            # Step scheduler
             self._step_scheduler(val_loss)
             new_lr = self._get_current_lr()
 
@@ -398,11 +402,11 @@ class Trainer:
 
             print(f"\nEpoch {epoch + 1} Summary:")
             print(f"  Train Loss: {train_loss:.4f}")
+            print(f"  Train Acc:  {train_acc:.4f}")
             print(f"  Val Loss:   {val_loss:.4f}")
             print(f"  Val Acc:    {val_acc:.4f}")
-            print(f"  Val F-beta: {fbeta:.4f}")
-            print(f"  Val ROC AUC:{roc_auc:.4f}")
-            print(f"  Val PR AUC: {pr_auc:.4f}")
+            print(f"  Macro F1:  {macro_f1:.4f}")
+            print(f"  Micro F1:  {micro_f1:.4f}")
             print(f"  LR:         {current_lr:.6f}", end="")
             if new_lr != current_lr:
                 print(f" -> {new_lr:.6f} (adjusted)")
@@ -410,54 +414,32 @@ class Trainer:
                 print()
             print(f"  Time:       {epoch_time:.2f}s")
 
-            grad_norm_summary: Dict[str, float] = {}
-            if epoch < self.grad_norm_epochs:
-                grad_norm_summary = self._print_gradient_norm_summary(epoch)
-
-            # Log metrics to tracker
-            metrics = {
-                "val_loss": val_loss,
-                "val_accuracy": val_acc,
-                "val_f_beta": fbeta,
-                "val_roc_auc": roc_auc,
-                "val_pr_auc": pr_auc,
-            }
-            metrics.update(grad_norm_summary)
-
-            self.tracker.log_epoch_metrics(epoch=epoch, metrics=metrics)
-
+            save_dir = Path(self.config["training"]["save_dir"]) / "checkpoints"
+            save_dir.mkdir(parents=True, exist_ok=True)
             checkpoint = {
                 "epoch": epoch,
                 "model_state_dict": self.model.state_dict(),
                 "optimizer_state_dict": self.optimizer.state_dict(),
-                "scheduler_state_dict": self.scheduler.state_dict()
-                if self.scheduler
-                else None,
+                "scheduler_state_dict": self.scheduler.state_dict() if self.scheduler else None,
                 "train_loss": train_loss,
                 "val_loss": val_loss,
-                "val_accuracy": val_acc,
-                "val_f_beta": fbeta,
-                "val_roc_auc": roc_auc,
-                "val_pr_auc": pr_auc,
+                "train_acc": train_acc,
+                "val_acc": val_acc,
+                "macro_f1": macro_f1,
+                "micro_f1": micro_f1,
                 "learning_rate": current_lr,
             }
 
-            save_dir = Path(self.config["training"]["save_dir"]) / "checkpoints"
-            save_dir.mkdir(parents=True, exist_ok=True)
-
-            # Per-epoch checkpoint filename
             epoch_ckpt_path = save_dir / f"model_epoch_{epoch:03d}.pt"
             torch.save(checkpoint, epoch_ckpt_path)
             print(f"  Saved epoch checkpoint to: {epoch_ckpt_path}")
 
-            # Also update "best_model.pt" if this is the best so far
             if val_loss < self.best_val_loss:
                 self.best_val_loss = val_loss
                 best_ckpt_path = save_dir / "best_model.pt"
                 torch.save(checkpoint, best_ckpt_path)
-                self.tracker.log_model(self.model, name=f"model_epoch_{epoch}")
+                self.tracker.log_model(self.model)
                 print(f"  Updated best checkpoint to: {best_ckpt_path}")
-
 
         self._save_gradient_norms()
 
@@ -468,9 +450,7 @@ class Trainer:
         print(f"Final Validation Loss: {self.val_losses[-1]:.4f}")
         print(f"Final Validation Accuracy: {self.val_accuracies[-1]:.4f}")
         print(f"Best Validation Loss: {self.best_val_loss:.4f}")
-        print(
-            f"LR Schedule: {initial_lr:.6f} -> {self._get_current_lr():.6f}"
-        )
+        print(f"LR Schedule: {initial_lr:.6f} -> {self._get_current_lr():.6f}")
         print(f"\nResults saved in: {self.tracker.get_run_dir()}")
         print("=" * 60)
 
@@ -480,9 +460,8 @@ class Trainer:
             "train_losses": self.train_losses,
             "val_losses": self.val_losses,
             "val_accuracies": self.val_accuracies,
-            "val_fbetas": self.val_fbetas,
-            "val_roc_aucs": self.val_roc_aucs,
-            "val_pr_aucs": self.val_pr_aucs,
+            "val_macro_f1s": self.val_f1s,
+            "val_micro_f1s": self.val_mif1s,
             "lr_history": self.lr_history,
             "gradient_norms": self.gradient_norms,
             "total_gradient_norms": self.total_gradient_norms,

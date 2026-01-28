@@ -12,7 +12,11 @@ pandas
 pytest
 ruff
 pre-commit
-
+scikit-learn
+psutil
+gputil
+mlflow
+matplotlib
 
 torch_tb_profiler
 git+https://github.com/pytorch/kineto#subdirectory=tb_plugin

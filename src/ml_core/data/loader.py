@@ -1,86 +1,84 @@
+import sys
 import pickle
+import json
 import torch
-from torch.utils.data import DataLoader, random_split, Dataset
+import numpy as np
+from torch.utils.data import DataLoader, Dataset
+from sklearn.model_selection import train_test_split
 
-# Step 1: Load embeddings and labels from .pkl files
-def load_pkl_embeddings(data_path: str, labels_path: str):
-    """
-    Load embeddings and labels from pickle files.
-    Args:
-        data_path (str): Path to the embeddings pkl file.
-        labels_path (str): Path to the labels pkl file.
-    Returns:
-        data (dict): Dictionary of embeddings {patient_id: embedding array}.
-        labels (dict): Dictionary of labels {patient_id: class label}.
-    """
-    # Load embeddings (patient_id -> embedding)
-    with open(data_path, "rb") as f:
-        data = pickle.load(f)
+if not hasattr(np, "_core"):
+    sys.modules['numpy._core'] = np
+    sys.modules['numpy._core.numeric'] = np.core.numeric
+    sys.modules['numpy._core.multiarray'] = np.core.multiarray
 
-    # Load labels (patient_id -> class label)
+def load_pkl_embeddings(visual_path, text_path, labels_path):
+    with open(visual_path, "rb") as f:
+        visual_data = pickle.load(f)
+    with open(text_path, "rb") as f:
+        text_data = pickle.load(f)
     with open(labels_path, "rb") as f:
         labels = pickle.load(f)
+    return visual_data, text_data, labels
 
-    assert set(data.keys()) == set(labels.keys()), "Embedding and label keys do not match!"
-    
-    return data, labels
-
-# Step 2: Define PyTorch Dataset for patient embeddings
 class PatientEmbeddingDataset(Dataset):
-    """
-    Custom Dataset for patient embeddings and labels.
-    """
-    def __init__(self, data: dict, labels: dict):
-        """
-        Args:
-            data (dict): Patient embeddings, {patient_id: embedding array}.
-            labels (dict): Labels for classification, {patient_id: class label}.
-        """
-        self.data = data
+    def __init__(self, visual_data, text_data, labels, pids):
+        self.patient_ids = pids
+        self.visual_data = visual_data
+        self.text_data = text_data
         self.labels = labels
-        self.patient_ids = list(data.keys())  # Ensure matching order
 
     def __len__(self):
         return len(self.patient_ids)
 
-    def __getitem__(self, idx):
-        """
-        Return a single sample (features, label) corresponding to idx.
-        """
-        patient_id = self.patient_ids[idx]
-        embedding = self.data[patient_id]
-        label = self.labels[patient_id]  # Multiclass labels (0 to 32)
-        return torch.tensor(embedding, dtype=torch.float32), torch.tensor(label, dtype=torch.long)
+    def __getitem__(self, index):
+        pid = self.patient_ids[index]
+        
+        vis_v = self.visual_data[pid]
+        if isinstance(vis_v, dict):
+            vis_v = vis_v.get('embedding', list(vis_v.values())[0])
+            
+        txt_v = self.text_data[pid]
+        if isinstance(txt_v, dict):
+            txt_v = txt_v.get('embedding', list(txt_v.values())[0])
 
-# Step 3: Create DataLoaders for training and validation
-def get_dataloaders(data_path: str, labels_path: str, config: dict):
-    """
-    Create PyTorch DataLoaders for training and validation sets.
-    Args:
-        data_path (str): Path to embeddings .pkl file.
-        labels_path (str): Path to labels .pkl file.
-        config (dict): Configuration dictionary.
-    Returns:
-        train_loader, val_loader: PyTorch DataLoaders.
-    """
-    print("Loading embeddings and labels...")
-    data, labels = load_pkl_embeddings(data_path, labels_path)
+        vis_tensor = torch.as_tensor(np.array(vis_v), dtype=torch.float32)
+        txt_tensor = torch.as_tensor(np.array(txt_v), dtype=torch.float32)
+        label_tensor = torch.as_tensor(self.labels[pid], dtype=torch.long)
 
-    # Wrap data in Dataset
-    dataset = PatientEmbeddingDataset(data, labels)
+        return (vis_tensor, txt_tensor), label_tensor
 
-    # Train/validation split
-    train_split = config["data"].get("train_split", 0.8)
-    train_size = int(len(dataset) * train_split)
-    val_size = len(dataset) - train_size
-    torch.manual_seed(config["data"]["random_seed"])  # Reproducibility in split
-    train_dataset, val_dataset = random_split(dataset, [train_size, val_size])
+def get_dataloaders(config):
+    """Creates loaders using the fixed patient splits provided in the JSON file."""
+    data_cfg = config["data"]
+    
+    vis, txt, labels = load_pkl_embeddings(
+        data_cfg["visual_path"], 
+        data_cfg["text_path"], 
+        data_cfg["labels_path"]
+    )
 
-    # Dataloaders
-    batch_size = config["training"]["batch_size"]
-    num_workers = config["data"].get("num_workers", 0)
-    train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True, num_workers=num_workers)
-    val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers)
+    with open(data_cfg.get("split_path", "patient_splits.json"), "r") as f:
+        splits = json.load(f)
+    
+    all_available_ids = set(vis.keys()) & set(txt.keys()) & set(labels.keys())
+    
+    train_pids = [pid for pid in splits["train"] if pid in all_available_ids]
+    val_pids = [pid for pid in splits["val"] if pid in all_available_ids]
+    
+    print(f"[DATA] Final Split: Train={len(train_pids)}, Val={len(val_pids)}")
 
-    print(f"Training samples: {train_size}, Validation samples: {val_size}")
+    train_dataset = PatientEmbeddingDataset(vis, txt, labels, train_pids)
+    val_dataset = PatientEmbeddingDataset(vis, txt, labels, val_pids)
+
+    train_loader = DataLoader(
+        train_dataset, 
+        batch_size=config["training"]["batch_size"], 
+        shuffle=True
+    )
+    val_loader = DataLoader(
+        val_dataset, 
+        batch_size=config["training"]["batch_size"], 
+        shuffle=False
+    )
+
     return train_loader, val_loader

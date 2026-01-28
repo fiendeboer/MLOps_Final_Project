@@ -11,17 +11,12 @@ class MLP(nn.Module):
         super().__init__()
 
         model_config = config["model"]
-        input_shape = model_config["input_shape"]
+        self.input_dim = model_config["input_dim"]
         hidden_units = model_config["hidden_units"]
         num_classes = model_config["num_classes"]
         dropout_rate = model_config["dropout_rate"]  
-
-        self.input_dim = input_shape[0] * input_shape[1] * input_shape[2]
-        self.flatten = nn.Flatten()
         
         layers = []
-        layers.append(nn.Flatten())
-
         in_features = self.input_dim
 
         for hidden in hidden_units:
@@ -35,6 +30,12 @@ class MLP(nn.Module):
 
         self.model = nn.Sequential(*layers)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-
-        return self.model(x)
+    def forward(self, visual_x: torch.Tensor, text_x: torch.Tensor) -> torch.Tensor:
+    
+        visual_x = visual_x.reshape(visual_x.shape[0], -1)
+        text_x = text_x.reshape(text_x.shape[0], -1)
+        
+        
+        combined_x = torch.cat((visual_x, text_x), dim=1)
+        
+        return self.model(combined_x)
