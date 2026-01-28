@@ -3,17 +3,18 @@
 #SBATCH --partition=gpu_course
 #SBATCH --gres=gpu:1
 #SBATCH --time=00:45:00
-#SBATCH --output=logs2/grid_%A_%a.out
-#SBATCH --error=logs2/grid_%A_%a.err
+#SBATCH --output=logs/grid_%A_%a.out
+#SBATCH --error=logs/grid_%A_%a.err
 #SBATCH --cpus-per-task=2
-#SBATCH --mem=8G
-#SBATCH --array=0-107%4
+#SBATCH --mem=2G
+#SBATCH --array=0
+
 
 # ^^^ THE MAGIC LINE IS ABOVE: --array=0-107%4
 # It means: Run jobs 0 to 107, but only run 4 concurrently.
 
 # Create logs directory if it doesn't exist
-mkdir -p logs2
+mkdir -p logs
 
 module load 2025
 module load Python/3.13.1-GCCcore-14.2.0

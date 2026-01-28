@@ -36,17 +36,19 @@ class PatientEmbeddingDataset(Dataset):
         vis_v = self.visual_data[pid]
         if isinstance(vis_v, dict):
             vis_v = vis_v.get('embedding', list(vis_v.values())[0])
-            
+        vis_v = np.asarray(vis_v, dtype=np.float32)
+
         txt_v = self.text_data[pid]
         if isinstance(txt_v, dict):
             txt_v = txt_v.get('embedding', list(txt_v.values())[0])
+        txt_v = np.asarray(txt_v, dtype=np.float32)
 
-        vis_tensor = torch.as_tensor(np.array(vis_v), dtype=torch.float32)
-        txt_tensor = torch.as_tensor(np.array(txt_v), dtype=torch.float32)
+        vis_tensor = torch.from_numpy(vis_v)
+        txt_tensor = torch.from_numpy(txt_v)
         label_tensor = torch.as_tensor(self.labels[pid], dtype=torch.long)
 
         return (vis_tensor, txt_tensor), label_tensor
-
+        
 def get_dataloaders(config):
     """Creates loaders using the fixed patient splits provided in the JSON file."""
     data_cfg = config["data"]
@@ -70,15 +72,21 @@ def get_dataloaders(config):
     train_dataset = PatientEmbeddingDataset(vis, txt, labels, train_pids)
     val_dataset = PatientEmbeddingDataset(vis, txt, labels, val_pids)
 
+    num_workers = config["training"].get("num_workers", 4)
+
     train_loader = DataLoader(
         train_dataset, 
         batch_size=config["training"]["batch_size"], 
-        shuffle=True
+        shuffle=True,
+        pin_memory=True,
+        num_workers=num_workers,
     )
     val_loader = DataLoader(
         val_dataset, 
         batch_size=config["training"]["batch_size"], 
-        shuffle=False
+        shuffle=False,
+        pin_memory=True,
+        num_workers=num_workers,
     )
 
     return train_loader, val_loader
