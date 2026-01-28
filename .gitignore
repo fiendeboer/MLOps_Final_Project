@@ -15,3 +15,5 @@ data/
 venv/
 venv_mlops/
 __pycache__/
+*.err
+*.out

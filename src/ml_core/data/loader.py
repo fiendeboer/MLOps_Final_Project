@@ -1,26 +1,31 @@
+import sys
 import pickle
+import json
 import torch
 import numpy as np
-from torch.utils.data import DataLoader, Dataset, Subset
+from torch.utils.data import DataLoader, Dataset
 from sklearn.model_selection import train_test_split
 
+if not hasattr(np, "_core"):
+    sys.modules['numpy._core'] = np
+    sys.modules['numpy._core.numeric'] = np.core.numeric
+    sys.modules['numpy._core.multiarray'] = np.core.multiarray
+
 def load_pkl_embeddings(visual_path, text_path, labels_path):
-    """Loads all three necessary components: Vision, Text, and Labels."""
     with open(visual_path, "rb") as f:
         visual_data = pickle.load(f)
     with open(text_path, "rb") as f:
         text_data = pickle.load(f)
     with open(labels_path, "rb") as f:
         labels = pickle.load(f)
-        
     return visual_data, text_data, labels
 
 class PatientEmbeddingDataset(Dataset):
-    def __init__(self, visual_data, text_data, labels):
+    def __init__(self, visual_data, text_data, labels, pids):
+        self.patient_ids = pids
         self.visual_data = visual_data
         self.text_data = text_data
         self.labels = labels
-        self.patient_ids = list(labels.keys())
 
     def __len__(self):
         return len(self.patient_ids)
@@ -28,44 +33,42 @@ class PatientEmbeddingDataset(Dataset):
     def __getitem__(self, index):
         pid = self.patient_ids[index]
         
-        vis_entry = self.visual_data[pid]
-        if isinstance(vis_entry, dict):
-            vis_entry = vis_entry.get('embedding', vis_entry.get('features', list(vis_entry.values())[0]))
-        
-        txt_entry = self.text_data[pid]
-        if isinstance(txt_entry, dict):
-            txt_entry = txt_entry.get('embedding', txt_entry.get('features', list(txt_entry.values())[0]))
+        vis_v = self.visual_data[pid]
+        if isinstance(vis_v, dict):
+            vis_v = vis_v.get('embedding', list(vis_v.values())[0])
+            
+        txt_v = self.text_data[pid]
+        if isinstance(txt_v, dict):
+            txt_v = txt_v.get('embedding', list(txt_v.values())[0])
 
-        vis_vec = torch.tensor(vis_entry, dtype=torch.float32)
-        txt_vec = torch.tensor(txt_entry, dtype=torch.float32)
-        label = torch.tensor(self.labels[pid], dtype=torch.long)
+        vis_tensor = torch.as_tensor(np.array(vis_v), dtype=torch.float32)
+        txt_tensor = torch.as_tensor(np.array(txt_v), dtype=torch.float32)
+        label_tensor = torch.as_tensor(self.labels[pid], dtype=torch.long)
 
-        return (vis_vec, txt_vec), label
+        return (vis_tensor, txt_tensor), label_tensor
 
 def get_dataloaders(config):
-    """Creates loaders with a non-negotiable patient-aware split."""
+    """Creates loaders using the fixed patient splits provided in the JSON file."""
     data_cfg = config["data"]
+    
     vis, txt, labels = load_pkl_embeddings(
         data_cfg["visual_path"], 
         data_cfg["text_path"], 
         data_cfg["labels_path"]
     )
 
-    all_pids = list(labels.keys())
+    with open(data_cfg.get("split_path", "patient_splits.json"), "r") as f:
+        splits = json.load(f)
     
-    train_pids, val_pids = train_test_split(
-        all_pids, 
-        train_size=data_cfg.get("train_split", 0.8),
-        random_state=data_cfg.get("random_seed", 42)
-    )
+    all_available_ids = set(vis.keys()) & set(txt.keys()) & set(labels.keys())
+    
+    train_pids = [pid for pid in splits["train"] if pid in all_available_ids]
+    val_pids = [pid for pid in splits["val"] if pid in all_available_ids]
+    
+    print(f"[DATA] Final Split: Train={len(train_pids)}, Val={len(val_pids)}")
 
-    full_dataset = PatientEmbeddingDataset(vis, txt, labels)
-    
-    train_indices = [all_pids.index(pid) for pid in train_pids]
-    val_indices = [all_pids.index(pid) for pid in val_pids]
-    
-    train_dataset = Subset(full_dataset, train_indices)
-    val_dataset = Subset(full_dataset, val_indices)
+    train_dataset = PatientEmbeddingDataset(vis, txt, labels, train_pids)
+    val_dataset = PatientEmbeddingDataset(vis, txt, labels, val_pids)
 
     train_loader = DataLoader(
         train_dataset, 

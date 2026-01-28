@@ -30,5 +30,12 @@ class MLP(nn.Module):
 
         self.model = nn.Sequential(*layers)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.model(x)
+    def forward(self, visual_x: torch.Tensor, text_x: torch.Tensor) -> torch.Tensor:
+    
+        visual_x = visual_x.reshape(visual_x.shape[0], -1)
+        text_x = text_x.reshape(text_x.shape[0], -1)
+        
+        
+        combined_x = torch.cat((visual_x, text_x), dim=1)
+        
+        return self.model(combined_x)
