@@ -25,16 +25,22 @@ class PatientEmbeddingDataset(Dataset):
     def __len__(self):
         return len(self.patient_ids)
 
-    def __getitem__(self, idx):
-        pid = self.patient_ids[idx]
+    def __getitem__(self, index):
+        pid = self.patient_ids[index]
         
-        vis_vec = torch.tensor(self.visual_data[pid], dtype=torch.float32)
-        txt_vec = torch.tensor(self.text_data[pid], dtype=torch.float32)
+        vis_entry = self.visual_data[pid]
+        if isinstance(vis_entry, dict):
+            vis_entry = vis_entry.get('embedding', vis_entry.get('features', list(vis_entry.values())[0]))
         
-        combined_vec = torch.cat([vis_vec, txt_vec], dim=0)
-        
+        txt_entry = self.text_data[pid]
+        if isinstance(txt_entry, dict):
+            txt_entry = txt_entry.get('embedding', txt_entry.get('features', list(txt_entry.values())[0]))
+
+        vis_vec = torch.tensor(vis_entry, dtype=torch.float32)
+        txt_vec = torch.tensor(txt_entry, dtype=torch.float32)
         label = torch.tensor(self.labels[pid], dtype=torch.long)
-        return combined_vec, label
+
+        return (vis_vec, txt_vec), label
 
 def get_dataloaders(config):
     """Creates loaders with a non-negotiable patient-aware split."""

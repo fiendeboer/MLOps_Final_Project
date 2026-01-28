@@ -7,6 +7,7 @@ import torch
 import psutil
 import GPUtil
 import mlflow
+import logging
 
 
 class ExperimentTracker:
@@ -43,6 +44,7 @@ class ExperimentTracker:
         with open(config_path, "w") as f:
             yaml.dump(config, f)
         print(f"Configuration saved to: {config_path}")
+
 
     def log_metrics(self, epoch: int, metrics: Dict[str, float]):
         """
@@ -102,3 +104,15 @@ class ExperimentTracker:
         self.csv_file.close()
         self.tb_writer.close()
         mlflow.end_run()
+
+def setup_logger(name: str = "MLOps_Project") -> logging.Logger:
+        logger = logging.getLogger(name)
+        
+        if not logger.handlers:
+            handler = logging.StreamHandler()
+            formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+            handler.setFormatter(formatter)
+            logger.addHandler(handler)
+            logger.setLevel(logging.INFO)
+            
+        return logger

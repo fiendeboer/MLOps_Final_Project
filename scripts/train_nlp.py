@@ -2,8 +2,15 @@
 import os
 import sys
 from pathlib import Path
+import numpy
+if not hasattr(numpy, "_core"):
+    sys.modules['numpy._core'] = numpy
+    sys.modules['numpy._core.multiarray'] = numpy.core.multiarray
+    sys.modules['numpy._core.numeric'] = numpy.core.numeric
+    sys.modules['numpy._core.defchararray'] = numpy.core.defchararray
 import torch
 import yaml
+import sys
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 

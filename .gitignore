@@ -13,4 +13,5 @@ data/
 *.pt
 *.h5
 venv/
+venv_mlops/
 __pycache__/
