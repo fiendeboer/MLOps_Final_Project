@@ -21,16 +21,16 @@ data:
   statistics:
     sample_size: 1000
   normalize: true
-  clip_values: true
+  clip_values: false
   clip_range: [0.0, 255.0]
 
 
 
 training:
-  batch_size: 32
+  batch_size: 128
   max_grad_norm: 1.0
   epochs: 20
-  learning_rate: 0.0001
+  learning_rate: 0.001
   weight_decay: 0.0001
   save_dir: "experiments/results"
   grad_norm_epochs: 2

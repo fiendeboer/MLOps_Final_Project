@@ -21,6 +21,7 @@ class Trainer:
         config: Dict[str, Any],
         device: str,
         tracker: Any,
+        weights=None,
     ):
         self.model = model.to(device)
         self.optimizer = optimizer
@@ -32,7 +33,10 @@ class Trainer:
         mlflow_cfg = config.get("mlflow", {})
         self.log_artifacts = bool(mlflow_cfg.get("log_artifacts", True))
         
-        self.criterion = nn.CrossEntropyLoss()
+        if weights is not None:
+            self.criterion = nn.CrossEntropyLoss(weight=weights.to(self.device))
+        else:
+            self.criterion = nn.CrossEntropyLoss()
 
         training_cfg = config.get("training", {})
         self.grad_norm_epochs = training_cfg.get("grad_norm_epochs", 2)
@@ -418,7 +422,6 @@ class Trainer:
 	    return {
 	        "train_losses": self.train_losses,
 	        "val_losses": self.val_losses,
-	        "train_accuracies": self.train_accuracies,
 	        "val_accuracies": self.val_accuracies,
 	        "val_macro_f1s": self.val_f1s,
 	        "val_micro_f1s": self.val_mif1s,
