@@ -20,6 +20,7 @@ from src.ml_core.solver.trainer import Trainer
 from src.ml_core.data.loader import get_dataloaders
 from src.ml_core.utils.logging import seed_everything
 from src.ml_core.utils.tracker import ExperimentTracker
+from scripts.tSNE import get_tsne_visualization
 
 def load_config(config_path: str = "configs/config.yaml") -> dict:
     with open(config_path, "r") as f:
@@ -56,6 +57,10 @@ def main():
 
     trainer.fit(train_loader, val_loader)
 
+    #get_tsne_visualization(model, val_loader, config, device)
+    #un-comment to create tSNE graph, we made it a comment, because
+    #we do not want to generate the graph every single time we run
+    #our training process. :)
 
 if __name__ == "__main__":
     main()
