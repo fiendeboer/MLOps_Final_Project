@@ -72,5 +72,6 @@ def main():
 
     trainer.fit(train_loader, val_loader)
 
+
 if __name__ == "__main__":
     main()

@@ -318,7 +318,6 @@ class Trainer:
 
 
     def fit(self, train_loader: DataLoader, val_loader: DataLoader) -> Dict[str, Any]:
-
         epochs = self.config["training"]["epochs"]
         initial_lr = self._get_current_lr()
         scheduler_type = type(self.scheduler).__name__ if self.scheduler else "None"
@@ -358,6 +357,26 @@ class Trainer:
             self.val_f1s.append(macro_f1)
             self.val_mif1s.append(micro_f1)
 
+            metrics_to_log = {
+                "train_loss": train_loss,
+                "train_acc": train_acc,
+                "val_loss": val_loss,
+                "val_accuracy": val_acc,
+                "val_macro_f1": macro_f1,
+                "val_micro_f1": micro_f1,
+                "learning_rate": current_lr
+            }
+
+            self.tracker.log_metrics(epoch, metrics_to_log)
+            y_true = val_metrics["all_targets"]
+            y_pred = val_metrics["all_preds"]
+
+            self.tracker.log_confusion_matrix(
+                y_true=y_true, 
+                y_pred=y_pred, 
+                epoch=epoch
+            )
+
             self._step_scheduler(val_loss)
             new_lr = self._get_current_lr()
 
@@ -376,16 +395,6 @@ class Trainer:
             else:
                 print()
             print(f"  Time:       {epoch_time:.2f}s")
-
-            metrics_for_tracker = {
-                "train_loss": float(train_loss),
-                "val_loss": float(val_loss),
-                "val_accuracy": float(val_acc),
-                "val_macro_f1": float(macro_f1),
-                "val_micro_f1": float(micro_f1),
-            }
-            self.tracker.log_metrics(epoch=epoch, metrics=metrics_for_tracker)
-
 
             save_dir = Path(self.config["training"]["save_dir"]) / "checkpoints"
             save_dir.mkdir(parents=True, exist_ok=True)
@@ -440,3 +449,6 @@ class Trainer:
             "total_gradient_norms": self.total_gradient_norms,
         }
 
+        self.tracker.close()
+
+   
