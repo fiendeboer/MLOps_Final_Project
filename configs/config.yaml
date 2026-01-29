@@ -2,7 +2,7 @@
 model:
   name: "mlp_tcga"
   input_dim: 1792
-  hidden_units:  [1024, 512, 256]
+  hidden_units:  [1024, 1024, 512]
   num_classes: 33
   dropout_rate: 0.3
   activation: "relu"
@@ -21,16 +21,16 @@ data:
   statistics:
     sample_size: 1000
   normalize: true
-  clip_values: false
+  clip_values: true
   clip_range: [0.0, 255.0]
 
 
 
 training:
-  batch_size: 128
+  batch_size: 32
   max_grad_norm: 1.0
   epochs: 20
-  learning_rate: 0.001
+  learning_rate: 0.0001
   weight_decay: 0.0001
   save_dir: "experiments/results"
   grad_norm_epochs: 2

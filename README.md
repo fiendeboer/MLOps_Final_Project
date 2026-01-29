@@ -21,7 +21,7 @@ To reproduce the champion model, simply submit the provided SLURM script to the 
 ```
 sbatch train.sh
 ```
-_If you wish to explore different hyperparameters, you can modify configs/config.yaml or pass arguments directly to the training script. Note that changing these throughput achieved by the current  configuration._
+_If you wish to explore different hyperparameters, you can modify configs/config.yaml or pass arguments directly to the training script. Note that changing these can affect the throughput achieved by the current  configuration._
 
 ## 2. Inference & Evaluation
 The training process automatically identifies and saves the best-performing weights to experiments/results/checkpoints/best_model.pt. To run inference on the validation set and generate a full Scikit-Learn classification_report, use the following command:
