@@ -2,7 +2,7 @@
 model:
   name: "mlp_tcga"
   input_dim: 1792
-  hidden_units:  [1024, 1024, 512]
+  hidden_units:  [512, 256]
   num_classes: 33
   dropout_rate: 0.3
   activation: "relu"
@@ -27,9 +27,9 @@ data:
 
 
 training:
-  batch_size: 32
+  batch_size: 128
   max_grad_norm: 1.0
-  epochs: 20
+  epochs: 30
   learning_rate: 0.0001
   weight_decay: 0.0001
   save_dir: "experiments/results"
@@ -40,3 +40,13 @@ training:
     mode: "min"
     patience: 3
     min_lr: 1.0e-7
+
+search_space:
+  hidden_units: 
+    - [2048, 1024, 512]
+    - [1024, 1024, 512]
+    - [1024, 512, 256, 128]
+    - [256, 128]
+  dropout_rate: [0.3, 0.4, 0.5]
+  batch_size: [64, 128, 256]
+  learning_rate: [0.0005, 0.0001, 0.00005]

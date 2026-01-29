@@ -6,7 +6,8 @@
 #SBATCH --output=train_%j.out
 #SBATCH --error=train_%j.err
 #SBATCH --cpus-per-task=2
-#SBATCH --mem=8G
+#SBATCH --mem=2G
+#SBATCH --array=0
 
 module load 2025
 module load Python/3.13.1-GCCcore-14.2.0
@@ -19,7 +20,11 @@ echo "Job ID: $SLURM_JOB_ID"
 echo "Node: $(hostname)"
 echo "GPU: $CUDA_VISIBLE_DEVICES"
 
-source /gpfs/home4/scur2272/MLOps_Final_Project/venv_mlops/bin/activate
+source ~/test_venv/bin/activate
+
+PROJECT_ROOT=$(git rev-parse --show-toplevel)
+cd "$PROJECT_ROOT" || exit 1
+export MLFLOW_TRACKING_URI="file://${PROJECT_ROOT}/mlruns"
 
 export PYTHONPATH=""
 
