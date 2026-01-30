@@ -6,6 +6,7 @@ model:
   num_classes: 33
   dropout_rate: 0.3
   activation: "relu"
+  
 
 data:
   data_dir: "data/tcga_data"
