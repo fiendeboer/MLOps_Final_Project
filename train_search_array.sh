@@ -7,7 +7,7 @@
 #SBATCH --error=logs/grid_%A_%a.err
 #SBATCH --cpus-per-task=2
 #SBATCH --mem=2G
-#SBATCH --array=0
+#SBATCH --array=0-107%4
 
 
 # ^^^ THE MAGIC LINE IS ABOVE: --array=0-107%4
@@ -21,7 +21,7 @@ module load Python/3.13.1-GCCcore-14.2.0
 module load matplotlib/3.10.3-gfbf-2025a
 module load CUDA/12.8.0
 
-source ~/test_venv/bin/activate
+source $HOME/MLOps_Final_Project/venv_mlops/bin/activate
 
 PROJECT_ROOT=$(git rev-parse --show-toplevel)
 cd "$PROJECT_ROOT" || exit 1
