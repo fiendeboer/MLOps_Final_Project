@@ -2,7 +2,7 @@
 model:
   name: "mlp_tcga"
   input_dim: 1792
-  hidden_units:  [1024, 512, 256]
+  hidden_units:  [1024, 1024, 512]
   num_classes: 33
   dropout_rate: 0.3
   activation: "relu"

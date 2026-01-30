@@ -12,6 +12,8 @@ import torch
 import yaml
 import sys
 import pickle
+from collections import Counter
+
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -31,11 +33,25 @@ def main():
     
     seed_everything(config.get("data", {}).get("random_seed", 42))
 
+    with open('data/tcga_data/tcga_patient_to_cancer_type.pkl', 'rb') as f:
+        patient_to_label = pickle.load(f)
+
+    counts_dict = Counter(patient_to_label.values())
+
+    counts = torch.tensor([counts_dict.get(i, 0) for i in range(33)], dtype=torch.float)
+
+    weights = 1.0 / (counts + 1e-8)
+
+    weights[counts == 0] = 0.0
+
+    active_classes = (counts > 0).sum()
+    weights = (weights / weights.sum()) * active_classes
+
     tracker = ExperimentTracker(
         experiment_name="tcga_multimodal_fusion",
         config=config,
     )
-
+    
     train_loader, val_loader = get_dataloaders(config)
 
     model = MLP(config).to(device)
@@ -51,7 +67,8 @@ def main():
         optimizer=optimizer,
         config=config,
         device=device,
-        tracker=tracker
+        tracker=tracker,
+        weights=weights
     )
 
     trainer.fit(train_loader, val_loader)

@@ -1,49 +1,41 @@
-# MLOps UvA Bachelor AI Course: Medical Image Classification Skeleton Code
+# TCGA Multimodal Cancer Classification (MLOps)
 
-![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)
-![Build Status](https://github.com/yourusername/mlops_course/actions/workflows/ci.yml/badge.svg)
-![Code Style: Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)
+This repository contains an end-to-end MLOps pipeline for classifying 33 types of cancer using the TCGA dataset. The architecture utilizes a Multimodal Fusion MLP that combines Visual (1024-dim) and Textual (768-dim) embeddings. The project features automated experiment tracking via MLflow and Tensorboard, a ReduceLROnPlateau scheduler for numerical stability and comprehensive bottleneck analysis on the Snellius HPC.
 
-A repo exemplifying **MLOps best practices**: modularity, reproducibility, automation, and experiment tracking.
+### Installation
+```
+# Clone the repository
+git clone https://github.com/scur2272/MLOps_Final_Project.git
+cd MLOps_Final_Project
 
-This project implements a standardized workflow for training neural networks on medical data (PCAM/TCGA). 
+# Setup environment
+python -m venv venv_mlops
+source venv_mlops/bin/activate
 
-The idea is that you fill in the repository with the necessary functions so you can execute the ```train.py``` function. Please also fill in this ```README.md``` clearly to setup, install and run your code. 
+# Install dependencies (Standard MLOps stack)
+pip install -r requirements.txt
+```
 
-Don't forget to setup CI and linting!
+## 1. Training Reproduction
+To reproduce the champion model, simply submit the provided SLURM script to the Snellius cluster. The default parameters in configs/config.yaml are pre-configured to the optimal settings discovered during our experimentation.
+```
+sbatch train.sh
+```
+_If you wish to explore different hyperparameters, you can modify configs/config.yaml or pass arguments directly to the training script. Note that changing these can affect the throughput achieved by the current  configuration._
 
+## 2. Inference & Evaluation
+The training process automatically identifies and saves the best-performing weights to experiments/results/checkpoints/best_model.pt. To run inference on the validation set and generate a full Scikit-Learn classification_report, use the following command:
+```
+python scripts/inference.py
+```
+volgens mij klopt dit nog neit
+## 3. Experiment Tracking (MLflow and Tensorboard)
+We use MLflow and Tensorboard to monitor training stability and system throughput in real-time.
+
+..............idk hoe in mlflow en tensorboard te gaan
 ---
 
-## 🚀 Quick Start
-
-### 1. Installation
-Clone the repository and set up your isolated environment.
-
-```bash
-# 1. Create a virtual environment
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-# 2. Install the package in "Editable" mode
-pip install -e .
-
-# 3. Install pre-commit hooks
-pre-commit install
-```
-
-### 2. Verify Setup
-```bash
-pytest tests/
-```
-
-### 3. Run an Experiment
-```bash
-python experiments/train.py --config experiments/configs/train_config.yaml
-```
-
----
-
-## 📂 Project Structure
+## Project Structure
 
 ```text
 .
