@@ -41,7 +41,7 @@ echo "Embedding server is up! Starting processing..."
 apptainer exec --nv -B "$PWD" "$CONTAINER" \
   python3 data/vllm/src/python_scripts/batch_inference_encoder.py \
   --input "data/vllm/src/data/cleaned_text.jsonl" \
-  --output "data/vllm/src/data/embeddings_${SLURM_JOB_ID}.pkl" \
+  --output "data/vllm/src/data/embeddings.pkl" \
   --port $PORT \
   --is_query \
   --task_description "Given the following, what diagnosis is the text alluding to most likely? Answer as if you were an experienced expert pathologist." \
