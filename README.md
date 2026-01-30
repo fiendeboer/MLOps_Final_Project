@@ -76,7 +76,9 @@ ID    | Cancer Type Name
 32    | UVM
 ```
 ## 5. Project Structure
+Our project is structured in a clear and transparent manner as to keep it as overseeable as possible.
 
+```
 .
 ├── scripts/              # The scripts used to run the model and various plots
 │   ├── inference.py      # Script used to run checkpoints
@@ -96,3 +98,4 @@ ID    | Cancer Type Name
 ├── tests/                # Unit tests
 ├── train.sh              # Job sent to Snellius to run the model training
 └── pyproject.toml        # Config for Tools (Ruff, Pytest)
+```
