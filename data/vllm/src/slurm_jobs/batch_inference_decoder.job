@@ -9,11 +9,11 @@
 #SBATCH --output=vllm_batch_decoding%j.log
 
 # --- Configuration ---
-export PORT=8000
+export PORT=$(shuf -i 10000-60000 -n 1)
 export CONTAINER_PATH="/projects/2/managed_datasets/containers/vllm/cuda-13.0-vllm.sif"
 MODEL="Qwen/Qwen3-4B-AWQ"
 INPUT_FILE="data/tcga_data/tcga_reports.jsonl"
-OUTPUT_FILE="data/vllm/src/data/results_${SLURM_JOB_ID}.jsonl"
+OUTPUT_FILE="data/vllm/src/data/cleaned_text.jsonl"
 MODE="no_think" 
 CONCURRENCY=8
 
