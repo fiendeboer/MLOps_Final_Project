@@ -27,6 +27,7 @@ dependencies = [
     "psutil",
     "gputil",
     "mlflow",
+    "torch-tb-profiler @ git+https://github.com/pytorch/kineto.git#subdirectory=tb_plugin",
     # Dev tools
     "pytest",
     "ruff",
