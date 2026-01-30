@@ -73,5 +73,26 @@ ID    | Cancer Type Name
 29    | THYM           
 30    | UCEC           
 31    | UCS            
-32    | UVM  
+32    | UVM
 ```
+## 5. Project Structure
+
+.
+├── scripts/              # The scripts used to run the model and various plots
+│   ├── inference.py      # Script used to run checkpoints
+│   └── train_nlp.py      # Entry point for training
+├── data/                 # All data needed to run the training
+│   ├── tcga_data/        # TCGA dataset (including embeddings)
+│   └── vllm/             # Scripts and Jobs for decoding and encoding text data with vLLM
+├── configs/              # YAML files for hyperparameters
+├── mlruns/               # Folder opened by mlflow ui to record all data
+├── src/ml_core/          # The Source Code (Library)
+│   ├── data/             # Data loaders and transformations
+│   ├── models/           # PyTorch model architectures
+│   ├── solver/           # Trainer class and loops
+│   └── utils/            # Loggers and experiment trackers
+├── experiments/          # The Laboratory
+│   └── results/          # Checkpoints and logs (Auto-generated)
+├── tests/                # Unit tests
+├── train.sh              # Job sent to Snellius to run the model training
+└── pyproject.toml        # Config for Tools (Ruff, Pytest)
