@@ -12,9 +12,7 @@ cd MLOps_Final_Project
 python -m venv venv_mlops
 source venv_mlops/bin/activate
 
-# Install dependencies (Standard MLOps stack)
-pip install -r requirements.txt
-or
+# Install dependencies
 pip install .
 ```
 
