@@ -33,10 +33,10 @@ class Trainer:
         mlflow_cfg = config.get("mlflow", {})
         self.log_artifacts = bool(mlflow_cfg.get("log_artifacts", True))
         
-        if weights is not None:
-            self.criterion = nn.CrossEntropyLoss(weight=weights.to(self.device))
-        else:
-            self.criterion = nn.CrossEntropyLoss()
+        class_counts = torch.tensor([count_per_class])                                            
+        class_weights = 1.0 / class_counts                                                                             
+        class_weights = class_weights / class_weights.sum() * len(class_weights)                                       
+        self.criterion = nn.CrossEntropyLoss(weight=class_weights.to(device))
 
         training_cfg = config.get("training", {})
         self.grad_norm_epochs = training_cfg.get("grad_norm_epochs", 2)
@@ -225,11 +225,11 @@ class Trainer:
 
         for batch_idx, (data, targets) in enumerate(dataloader):
             if isinstance(data, (list, tuple)):
-                data = [d.float().to(self.device) for d in data]
+                data = [d.to(self.device, non_blocking=True).float() for d in data]
             else:
-                data = data.float().to(self.device)
+                data = data.to(self.device, non_blocking=True).float()
 
-            targets = targets.to(self.device)
+            targets = targets.to(self.device, non_blocking=True)
 
             if isinstance(data, (list, tuple)):
                 outputs = self.model(*data) 
@@ -288,19 +288,23 @@ class Trainer:
                 batch_start = time.time()
                 
                 if isinstance(data, (list, tuple)):
-                    data = [d.float().to(self.device) for d in data]
+                    data = [d.to(self.device, non_blocking=True).float() for d in data]
                     batch_size = data[0].size(0)
                     outputs = self.model(*data)
                 else:
-                    data = data.float().to(self.device)
+                    data = data.to(self.device, non_blocking=True).float()
                     batch_size = data.size(0)
                     outputs = self.model(data)
 
+<<<<<<< HEAD
                 if self.device != 'cpu':
                     torch.cuda.synchronize()
                 latencies.append(time.time() - batch_start)
 
                 targets = targets.long().to(self.device)
+=======
+                targets = targets.long().to(self.device, non_blocking=True)
+>>>>>>> 4b5426b (Improved GPU efficiency)
                 loss = self.criterion(outputs, targets)
 
                 total_loss += loss.item() * batch_size
@@ -389,9 +393,18 @@ class Trainer:
                 "learning_rate": current_lr
             }
 
+<<<<<<< HEAD
 	    epochs = self.config["training"]["epochs"]
 	    initial_lr = self._get_current_lr()
 	    scheduler_type = type(self.scheduler).__name__ if self.scheduler else "None"
+=======
+            self.tracker.log_metrics(epoch, metrics_to_log)
+            y_true = val_metrics["all_targets"]  class_counts = torch.tensor([count_per_class])  # from your data                                               
+  class_weights = 1.0 / class_counts                                                                             
+  class_weights = class_weights / class_weights.sum() * len(class_weights)                                       
+  self.criterion = nn.CrossEntropyLoss(weight=class_weights.to(device))
+            y_pred = val_metrics["all_preds"]
+>>>>>>> 4b5426b (Improved GPU efficiency)
 
 	    print("\n" + "=" * 60)
 	    print("STARTING TRAINING")
