@@ -31,9 +31,7 @@ async def process_item(client, item, args, semaphore):
                                 "You are an expert pathologist."
                                 "Your task is to extract clinical facts into a STRICT template."
                                 "Do not write sentences. Do not add conversational filler."
-                                "If information is missing, leave out the entire line, dont write the name or value, "
-                                "seriously if the information is missing, do not try to write 'Not Specified', just leave"
-                                "it out."
+                                "If information is missing, leave out the entire line, dont write the name or value."
                                 "Use exactly this format for every response (if possible):"
                                 "- DIAGNOSIS: (Type of cancer)"
                                 "- DIFFERENTIATION: (Grade G1-G4 or differentiation level)"
@@ -43,8 +41,6 @@ async def process_item(client, item, args, semaphore):
                                 "- TNM STAGE: (T0N0M0 where 0 is the value)"
                                 "- BIOMARKERS/IMMUNOHISTOCHEMISTRY: (ER/PR/HER2 for breast, glial markers for brain, etc.)"
                                 "- ANATOMICAL LOCATION: (Specific organ or sub-site)"
-                                "Again, if one of the answers is 'Not specified', leave the whole thing out, it is "
-                                "useless information if you leave it in, just do not."
                                 )
                             },
                             {"role": "user", "content": final_prompt}
