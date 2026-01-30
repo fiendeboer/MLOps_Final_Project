@@ -37,6 +37,7 @@ tensorboard --logdir experiments/results
 ```
 ---
 ## 4. Cancer conversions (for simplicity)
+We converted cancer types to numbers for simplicity. When reading our graphs, refer to this dictionary.
 ```
 ID    | Cancer Type Name
 -------------------------
