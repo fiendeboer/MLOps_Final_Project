@@ -10,7 +10,7 @@ model:
 data:
   data_dir: "data/tcga_data"
   visual_path: "data/tcga_data/tcga_titan_embeddings.pkl"
-  text_path: "data/vllm/src/data/embeddings_18782415.pkl"
+  text_path: "data/vllm/src/data/embeddings.pkl"
   labels_path: "data/tcga_data/tcga_patient_to_cancer_type.pkl"
   split_path: "data/tcga_data/splits/patient_splits.json"
   num_workers: 12
