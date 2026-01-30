@@ -14,6 +14,8 @@ source venv_mlops/bin/activate
 
 # Install dependencies (Standard MLOps stack)
 pip install -r requirements.txt
+or
+pip install .
 ```
 
 ## 1. Training Reproduction
