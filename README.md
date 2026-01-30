@@ -24,11 +24,10 @@ sbatch train.sh
 _If you wish to explore different hyperparameters, you can modify configs/config.yaml or pass arguments directly to the training script. Note that changing these can affect the throughput achieved by the current  configuration._
 
 ## 2. Inference & Evaluation
-The training process automatically identifies and saves the best-performing weights to experiments/results/checkpoints/best_model.pt. To run inference on the test set using one random patient ID, use the following command:
+The training process automatically identifies and saves the best-performing weights to experiments/results/checkpoints/best_model.pt. To run inference on the test set using one random patient ID using the best model, use the following command (after running at least 1 training):
 ```
 python scripts/inference.py
 ```
-volgens mij klopt dit nog neit
 ## 3. Experiment Tracking (MLflow and Tensorboard)
 We use MLflow and Tensorboard to monitor training stability and system throughput in real-time. Use these commands to open the environments:
 
