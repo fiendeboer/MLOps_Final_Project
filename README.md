@@ -34,7 +34,7 @@ python scripts/inference.py --id <patient_id>
 ```
 To run it on a file that is not our test set, use:
 ```
-python scripts/inference.py --file <other_file_path.pkl>
+python scripts/inference.py --file <other_file_path.pkl> #This defaults to the first patient in the file.
 ```
 To run it on another file, using a specific patient id, use:
 ```
