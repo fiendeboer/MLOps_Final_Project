@@ -1,13 +1,15 @@
 import csv
 import yaml
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 from torch.utils.tensorboard import SummaryWriter
 import torch
 import psutil
 import GPUtil
 import mlflow
 import logging
+import matplotlib.pyplot as plt
+from sklearn.metrics import confusion_matrix, ConfusionMatrixDisplay
 
 
 class ExperimentTracker:
@@ -38,6 +40,31 @@ class ExperimentTracker:
         mlflow.start_run(run_name=experiment_name)
         self.mlflow_log_artifacts_enabled = config.get("mlflow", {}).get("log_artifacts", True)
 
+        self.log_params(config) 
+
+    def log_params(self, params: Dict[str, Any], prefix: str = ""):
+        """Recursively logs dictionary parameters to MLflow."""
+        for k, v in params.items():
+            key = f"{prefix}{k}" if prefix else k
+            if isinstance(v, dict):
+                self.log_params(v, prefix=f"{key}.")
+            else:
+                mlflow.log_param(key, v)
+    
+    def log_confusion_matrix(self, y_true, y_pred, epoch: int, class_names: Optional[List[str]] = None):
+            cm = confusion_matrix(y_true, y_pred)
+            fig, ax = plt.subplots(figsize=(18, 15))
+            
+            display = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=class_names)
+
+            display.plot(ax=ax, cmap='Blues', values_format='d', xticks_rotation='vertical')
+            
+            plt.title(f"Confusion Matrix Epoch {epoch}")
+            plt.tight_layout()
+            mlflow.log_figure(fig, f"confusion_matrices/epoch_{epoch:03d}.png")
+            
+            plt.close(fig)
+
     def _save_config(self, config: Dict[str, Any]):
         """Save the experiment configuration to a YAML file."""
         config_path = self.run_dir / "config.yaml"
@@ -64,6 +91,7 @@ class ExperimentTracker:
             mlflow.log_metric(key, value, step=epoch)
 
         self._log_system_stats(epoch)
+        self.tb_writer.flush()
 
     def _log_system_stats(self, epoch: int):
         """Log GPU and CPU utilization to TensorBoard."""
@@ -73,7 +101,9 @@ class ExperimentTracker:
             self.tb_writer.add_scalar(f"GPU_{gpu.id}/Memory_Total_MB", gpu.memoryTotal, epoch)
             self.tb_writer.add_scalar(f"GPU_{gpu.id}/Utilization_Percent", gpu.memoryUtil * 100, epoch)
 
-        self.tb_writer.add_scalar("CPU/Usage_Percent", psutil.cpu_percent(), epoch)
+        cpu_usage = psutil.cpu_percent()
+        print(f"DEBUG: Logging CPU Usage: {cpu_usage}%")
+        self.tb_writer.add_scalar("CPU/Usage_Percent", cpu_usage, epoch)
         self.tb_writer.add_scalar("Memory/Available_MB", psutil.virtual_memory().available / 1024**2, epoch)
 
     def log_model(self, model: torch.nn.Module):

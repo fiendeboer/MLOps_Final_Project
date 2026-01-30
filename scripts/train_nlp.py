@@ -14,6 +14,7 @@ import sys
 import pickle
 from collections import Counter
 
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.ml_core.models.mlp import MLP
@@ -71,6 +72,7 @@ def main():
     )
 
     trainer.fit(train_loader, val_loader)
+
 
 if __name__ == "__main__":
     main()
