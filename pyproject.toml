@@ -23,6 +23,10 @@ dependencies = [
     "tqdm",
     "pyyaml",
     "python-dotenv",
+    "scikit-learn",
+    "psutil",
+    "gputil",
+    "mlflow",
     # Dev tools
     "pytest",
     "ruff",
