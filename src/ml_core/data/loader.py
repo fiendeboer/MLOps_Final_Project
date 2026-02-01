@@ -72,7 +72,7 @@ def get_dataloaders(config):
     train_dataset = PatientEmbeddingDataset(vis, txt, labels, train_pids)
     val_dataset = PatientEmbeddingDataset(vis, txt, labels, val_pids)
 
-    num_workers = config["training"].get("num_workers", 4)
+    num_workers = config["training"].get("num_workers", 1)
 
     train_loader = DataLoader(
         train_dataset, 
